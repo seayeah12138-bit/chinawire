@@ -4,6 +4,7 @@ Serves machine-readable content for AI agents, paid per call in USDC on Base via
 """
 from __future__ import annotations
 
+import asyncio
 import html
 import json
 import os
@@ -203,6 +204,30 @@ ROUTES = {
             }
         },
     },
+    "POST /v1/wechat/batch": {
+        "accepts": {
+            "scheme": "exact",
+            "payTo": PAY_TO,
+            "price": "$0.01",
+            "network": "eip155:8453",
+        },
+        "description": "Batch-read up to 10 WeChat public-account articles in one call and return clean Markdown for each.",
+        "service_name": "ChinaWire",
+        "tags": ["china", "wechat", "batch", "markdown"],
+        "extensions": {
+            "bazaar": {
+                "info": {
+                    "input": {
+                        "type": "http",
+                        "method": "POST",
+                        "bodyType": "json",
+                        "body": {"urls": ["https://mp.weixin.qq.com/s/…"]},
+                    },
+                    "output": {"type": "json", "example": {"results": [{"url": "…", "title": "…", "markdown": "…"}]}},
+                }
+            }
+        },
+    },
     "GET /v1/telegram/*": {
         "accepts": {
             "scheme": "exact",
@@ -344,6 +369,60 @@ async def telegram(channel: str, limit: int = 20) -> JSONResponse:
         data = parse_telegram(page, channel, limit)
         cache_set(key, data)
     return JSONResponse(data)
+
+
+@app.get("/llms.txt", response_class=HTMLResponse)
+async def llms() -> str:
+    text = """# ChinaWire
+
+ChinaWire is a pay-per-call API for Chinese web content, built for AI agents.
+
+## Endpoints
+
+- GET __BASE__/v1/wechat?url=<mp.weixin.qq.com article> - $0.005 - title, account, published_at, markdown, images
+- POST __BASE__/v1/wechat/batch - $0.01 - JSON body {"urls": [...]} up to 10 articles
+- GET __BASE__/v1/telegram/<channel>?limit=20 - $0.003 - recent posts from a public Telegram channel preview
+- GET __BASE__/demo/wechat?url=... and /demo/telegram/<channel> - free, 10 req/hour/IP
+- GET __BASE__/health - free
+
+## Payment
+
+Protected endpoints answer HTTP 402 with a payment-required header (x402 v2) describing an exact USDC transfer on Base (eip155:8453, asset 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913). Pay with any x402 client and retry with the PAYMENT-SIGNATURE header. No API key or signup.
+
+## Source
+
+https://github.com/fgfg12138/chinawire
+"""
+    return text.replace("__BASE__", BASE_URL)
+
+@app.post("/v1/wechat/batch")
+async def wechat_batch(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="invalid JSON body")
+    urls = body.get("urls") if isinstance(body, dict) else None
+    if not isinstance(urls, list) or not (1 <= len(urls) <= 10):
+        raise HTTPException(status_code=400, detail="urls must be a list of 1-10 URLs")
+
+    async def one(u: str) -> dict[str, Any]:
+        if not isinstance(u, str) or "mp.weixin.qq.com" not in u:
+            return {"url": str(u), "error": "only mp.weixin.qq.com URLs"}
+        key = "wx:" + u
+        data = cache_get(key)
+        if data is None:
+            try:
+                page = await fetch(u, UA_WECHAT)
+                data = parse_wechat(page, u)
+                cache_set(key, data)
+            except HTTPException as e:
+                return {"url": u, "error": str(e.detail)}
+            except Exception:
+                return {"url": u, "error": "fetch failed"}
+        return data
+
+    results = await asyncio.gather(*(one(u) for u in urls))
+    return JSONResponse({"results": results})
 
 
 if __name__ == "__main__":
