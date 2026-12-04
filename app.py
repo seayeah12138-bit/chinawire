@@ -11,7 +11,7 @@ import json
 import os
 import re
 import time
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import quote, urlencode, urljoin, urlparse
 from typing import Any
 
 import httpx
@@ -187,6 +187,7 @@ TELEGRAM_HOSTS = {"t.me"}
 NEWS_HOSTS = {"www.chaincatcher.com"}
 BAIDU_HOSTS = {"top.baidu.com"}
 DOUYIN_HOSTS = {"www.iesdouyin.com"}
+TRANSLATE_HOSTS = {"translate.googleapis.com"}
 
 
 def require_host(url: str, allowed: set[str]) -> None:
@@ -263,6 +264,24 @@ def parse_douyin(page: str, limit: int) -> dict[str, Any]:
             "url": "https://www.douyin.com/search/" + quote(item.get("word") or ""),
         })
     return {"source": "douyin", "active_time": d.get("active_time"), "count": len(items), "items": items}
+
+
+
+TRANS_CACHE: dict[str, str] = {}
+
+
+async def translate_text(text: str) -> str:
+    cached = TRANS_CACHE.get(text)
+    if cached:
+        return cached
+    params = urlencode({"client": "gtx", "sl": "zh-CN", "tl": "en", "dt": "t", "q": text})
+    page = await fetch("https://translate.googleapis.com/translate_a/single?" + params, UA_DESKTOP, TRANSLATE_HOSTS)
+    data = json.loads(page)
+    out = "".join(seg[0] for seg in data[0] if seg and seg[0])
+    TRANS_CACHE[text] = out
+    if len(TRANS_CACHE) > 5000:
+        TRANS_CACHE.clear()
+    return out
 
 # ---------------------------------------------------------------------------
 # x402 payment middleware
@@ -407,6 +426,29 @@ ROUTES = {
                         "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
                     },
                     "output": {"type": "json", "example": {"baidu": {"count": 20}, "douyin": {"count": 20}, "news": {"count": 20}}},
+                }
+            }
+        },
+    },
+    "GET /v1/news/en": {
+        "accepts": {
+            "scheme": "exact",
+            "payTo": PAY_TO,
+            "price": "$0.003",
+            "network": "eip155:8453",
+        },
+        "description": "ChainCatcher Chinese crypto headlines translated to English (original + translated titles).",
+        "service_name": "ChinaWire",
+        "tags": ["china", "crypto", "news", "translation", "english"],
+        "extensions": {
+            "bazaar": {
+                "info": {
+                    "input": {
+                        "type": "http",
+                        "method": "GET",
+                        "queryParams": {"limit": {"type": "integer", "description": "1-20, default 10"}},
+                    },
+                    "output": {"type": "json", "example": {"source": "chaincatcher-en", "count": 10, "items": [{"id": 1, "title": "…", "title_en": "…"}]}},
                 }
             }
         },
@@ -759,7 +801,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/demo/trending/douyin", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -1130,6 +1172,37 @@ footer{{margin-top:32px;color:#666;font-size:14px}}</style></head>
 </body></html>"""
 
 
+
+@app.get("/demo/news/en")
+async def demo_news_en(request: Request, limit: int = 5) -> JSONResponse:
+    if not demo_allowed(client_ip(request)):
+        raise HTTPException(status_code=429, detail="demo limit reached")
+    limit = max(1, min(limit, 10))
+    data = cache_get("news:50")
+    if data is None:
+        page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP, NEWS_HOSTS)
+        data = parse_news(page, 50)
+        cache_set("news:50", data)
+    items = data["items"][:limit]
+    translations = await asyncio.gather(*(translate_text(it["title"]) for it in items))
+    out = [{**it, "title_en": tr} for it, tr in zip(items, translations)]
+    return JSONResponse({"source": "chaincatcher-en", "count": len(out), "items": out})
+
+
+@app.get("/v1/news/en")
+async def news_en(limit: int = 10) -> JSONResponse:
+    limit = max(1, min(limit, 20))
+    data = cache_get("news:50")
+    if data is None:
+        page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP, NEWS_HOSTS)
+        data = parse_news(page, 50)
+        cache_set("news:50", data)
+    items = data["items"][:limit]
+    translations = await asyncio.gather(*(translate_text(it["title"]) for it in items))
+    out = [{**it, "title_en": tr} for it, tr in zip(items, translations)]
+    return JSONResponse({"source": "chaincatcher-en", "count": len(out), "items": out})
+
+
 @app.get("/llms.txt", response_class=HTMLResponse)
 async def llms() -> str:
     text = """# ChinaWire
@@ -1146,6 +1219,7 @@ Free trial: `GET /trial/nonce`, sign the returned message with your wallet (EIP-
 - POST __BASE__/v1/wechat/batch - $0.01 - JSON body {"urls": [...]} up to 10 articles
 - GET __BASE__/v1/telegram/<channel>?limit=20 - $0.003 - recent posts from a public Telegram channel preview
 - GET __BASE__/v1/news?limit=20 - $0.002 - ChainCatcher Chinese crypto news headlines
+- GET __BASE__/v1/news/en?limit=10 - $0.003 - the same headlines translated to English
 - GET __BASE__/v1/trending/baidu?limit=20 - $0.002 - Baidu hot-search ranking (Chinese trending topics)
 - GET __BASE__/v1/trending/douyin?limit=20 - $0.002 - Douyin hot-search ranking
 - GET __BASE__/v1/trending/all?limit=20 - $0.005 - Baidu + Douyin hot search and crypto headlines in one call
