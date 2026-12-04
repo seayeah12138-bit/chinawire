@@ -42,3 +42,7 @@ MIT
 ## Source
 
 https://github.com/seayeah12138-bit/chinawire
+
+## Writing
+
+- [Serving Chinese web content to AI agents](https://dev.to/chinawire/serving-chinese-web-content-to-ai-agents-wechat-to-markdown-baidu-hot-search-and-x402-payments-hem)
