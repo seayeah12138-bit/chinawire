@@ -570,6 +570,44 @@ def rate_ok(ip: str) -> bool:
     return True
 
 
+def _custom_openapi():
+    if app.openapi_schema:
+        return app.openapi_schema
+    from fastapi.openapi.utils import get_openapi as _get_openapi
+    schema = _get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+        contact={"name": "ChinaWire", "email": "seayeah12138@gmail.com"},
+    )
+    prices = {
+        "/v1/wechat": "0.005",
+        "/v1/wechat/batch": "0.01",
+        "/v1/telegram/{channel}": "0.003",
+        "/v1/news": "0.002",
+        "/v1/news/en": "0.003",
+        "/v1/trending/baidu": "0.002",
+        "/v1/trending/douyin": "0.002",
+        "/v1/trending/all": "0.005",
+    }
+    for path, ops in schema.get("paths", {}).items():
+        amount = prices.get(path)
+        if not amount:
+            continue
+        for method, op in ops.items():
+            if method in ("get", "post"):
+                op["x-payment-info"] = {
+                    "protocols": ["x402"],
+                    "price": {"mode": "fixed", "currency": "USD", "amount": amount},
+                }
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = _custom_openapi
+
+
 @app.middleware("http")
 async def x402_mw(request: Request, call_next):
     if request.url.path != "/health" and not rate_ok(client_ip(request)):
@@ -1206,7 +1244,7 @@ async def news_en(limit: int = 10) -> JSONResponse:
 INDEXNOW_KEY = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
 
 
-@app.get("/{INDEXNOW_KEY}.txt", response_class=PlainTextResponse)
+@app.get("/a1b2c3d4e5f60718293a4b5c6d7e8f90.txt", response_class=PlainTextResponse)
 async def indexnow_key() -> str:
     return INDEXNOW_KEY
 
