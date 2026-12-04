@@ -601,6 +601,7 @@ def _custom_openapi():
                     "protocols": ["x402"],
                     "price": {"mode": "fixed", "currency": "USD", "amount": amount},
                 }
+    schema["x-discovery"] = {"ownershipProofs": [PAY_TO]}
     app.openapi_schema = schema
     return schema
 
