@@ -509,6 +509,22 @@ async def news(limit: int = 20) -> JSONResponse:
     return JSONResponse(data)
 
 
+@app.get("/.well-known/x402")
+async def well_known_x402() -> JSONResponse:
+    return JSONResponse({
+        "version": 1,
+        "resources": [
+            f"{BASE_URL}/v1/wechat",
+            f"{BASE_URL}/v1/wechat/batch",
+            f"{BASE_URL}/v1/telegram/cointelegraph",
+            f"{BASE_URL}/v1/news",
+            f"{BASE_URL}/v1/trending/baidu",
+        ],
+        "ownershipProofs": [PAY_TO],
+        "instructions": "Paid x402 endpoints (USDC on Base). See /openapi.json for schemas and prices.",
+    })
+
+
 @app.get("/robots.txt", response_class=PlainTextResponse)
 async def robots() -> str:
     return f"User-agent: *\nAllow: /\nSitemap: {BASE_URL}/sitemap.xml\n"
