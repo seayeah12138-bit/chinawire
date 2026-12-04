@@ -597,6 +597,7 @@ async def index() -> str:
 <h2>Free demo</h2>
 <p><a href="/tools/wechat">Free browser tool: WeChat article → Markdown</a></p>
 <p><a href="/buy">Buy with USDC — manual checkout (0.005 USDC on Base, paste the tx hash)</a></p>
+<p><a href="/china-pulse">Live China Pulse: Baidu + Douyin hot search and Chinese crypto headlines</a></p>
 <p><a href="/demo/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">/demo/wechat</a> · <a href="/demo/telegram/cointelegraph?limit=5">/demo/telegram/cointelegraph</a> (10 req/hour/IP)</p>
 <h2>Pay with x402</h2>
 <pre>curl -i "{BASE_URL}/v1/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA"</pre>
@@ -758,7 +759,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/demo/trending/douyin", "/preview/wechat", "/buy", "/trial", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/demo/trending/douyin", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -1083,6 +1084,49 @@ curl -s "{BASE_URL}/v1/news?limit=5&amp;trial=1" \
 <p>Paid GET endpoints: <code>/v1/wechat</code>, <code>/v1/news</code>, <code>/v1/trending/baidu</code>, <code>/v1/trending/douyin</code>, <code>/v1/trending/all</code>, <code>/v1/telegram/&lt;channel&gt;</code>.</p>
 <p>No wallet tooling? Send 0.005 USDC on Base to <code>{PAY_TO}</code> and paste the tx hash at <a href="/buy">/buy</a>.</p>
 <p>Free samples: <a href="/demo/news?limit=5">/demo/news</a> · <a href="/demo/trending/baidu?limit=5">/demo/trending/baidu</a> · <a href="/demo/trending/douyin?limit=5">/demo/trending/douyin</a> · <a href="/demo/trending/all?limit=5">/demo/trending/all</a></p>
+</body></html>"""
+
+
+PULSE_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+
+
+@app.get("/china-pulse", response_class=HTMLResponse)
+async def china_pulse() -> str:
+    now = time.time()
+    if PULSE_CACHE["data"] is None or now - PULSE_CACHE["ts"] > 600:
+        PULSE_CACHE["data"] = await _trend_bundle(10)
+        PULSE_CACHE["ts"] = now
+    data = PULSE_CACHE["data"]
+
+    def rows(items: list[dict], key: str) -> str:
+        out = []
+        for it in items:
+            label = it.get(key) or it.get("title") or ""
+            href = it.get("url") or "#"
+            hot = it.get("hot")
+            extra = f' <span class="hot">{hot}</span>' if hot else ""
+            out.append(f'<li><a href="{href}" rel="nofollow noopener">{label}</a>{extra}</li>')
+        return "\n".join(out)
+
+    baidu = rows(data["baidu"]["items"], "word")
+    douyin = rows(data["douyin"]["items"], "word")
+    news = rows(data["news"]["items"], "title")
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>China Pulse - Baidu and Douyin hot search, Chinese crypto headlines</title>
+<meta name="description" content="Live Chinese web trends: Baidu hot search, Douyin hot search and ChainCatcher Chinese crypto headlines. Updated continuously. Data API: ChinaWire.">
+<style>body{{font-family:system-ui,sans-serif;max-width:1000px;margin:40px auto;padding:0 16px;line-height:1.5}}
+h1{{margin-bottom:0}}.cols{{display:flex;gap:32px;flex-wrap:wrap}}.col{{flex:1 1 280px}}
+ol{{padding-left:22px}}li{{margin:4px 0}}.hot{{color:#888;font-size:12px}}
+footer{{margin-top:32px;color:#666;font-size:14px}}</style></head>
+<body><h1>China Pulse</h1>
+<p>Live snapshots from Baidu, Douyin and ChainCatcher. Served by <a href="/">ChinaWire</a>.</p>
+<div class="cols">
+<div class="col"><h2>Baidu hot search</h2><ol>{baidu}</ol></div>
+<div class="col"><h2>Douyin hot search</h2><ol>{douyin}</ol></div>
+<div class="col"><h2>Chinese crypto headlines</h2><ol>{news}</ol></div>
+</div>
+<footer>Updated {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())} · <a href="/v1/trending/all?limit=20">JSON via API</a> · <a href="/openapi.json">OpenAPI</a></footer>
 </body></html>"""
 
 
