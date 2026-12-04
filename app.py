@@ -1203,6 +1203,14 @@ async def news_en(limit: int = 10) -> JSONResponse:
     return JSONResponse({"source": "chaincatcher-en", "count": len(out), "items": out})
 
 
+INDEXNOW_KEY = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
+
+
+@app.get("/{INDEXNOW_KEY}.txt", response_class=PlainTextResponse)
+async def indexnow_key() -> str:
+    return INDEXNOW_KEY
+
+
 @app.get("/llms.txt", response_class=HTMLResponse)
 async def llms() -> str:
     text = """# ChinaWire
