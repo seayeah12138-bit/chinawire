@@ -1,0 +1,345 @@
+"""ChinaWire — paid API for Chinese web content (WeChat articles) and Telegram public channels.
+
+Serves machine-readable content for AI agents, paid per call in USDC on Base via x402.
+"""
+from __future__ import annotations
+
+import html
+import json
+import os
+import re
+import time
+from typing import Any
+
+import httpx
+from bs4 import BeautifulSoup
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from x402 import x402ResourceServer
+from x402.http import HTTPFacilitatorClient
+from x402.http.middleware.fastapi import payment_middleware
+from x402.mechanisms.evm.exact import ExactEvmServerScheme
+
+PAY_TO = os.environ.get("PAY_TO", "0x57ff5083a700D8A7BA51226139eE0d9e86dFA4E8")
+BASE_URL = os.environ.get("BASE_URL", "https://chinawire.example")
+PORT = int(os.environ.get("PORT", "8091"))
+
+FACILITATOR_URL = os.environ.get("FACILITATOR_URL", "https://facilitator.payai.network")
+
+UA_DESKTOP = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+UA_WECHAT = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.40"
+)
+
+# ---------------------------------------------------------------------------
+# Tiny TTL cache
+# ---------------------------------------------------------------------------
+_CACHE: dict[str, tuple[float, Any]] = {}
+_TTL = 300
+
+
+def cache_get(key: str) -> Any | None:
+    hit = _CACHE.get(key)
+    if not hit:
+        return None
+    ts, value = hit
+    if time.time() - ts > _TTL:
+        _CACHE.pop(key, None)
+        return None
+    return value
+
+
+def cache_set(key: str, value: Any) -> None:
+    _CACHE[key] = (time.time(), value)
+    if len(_CACHE) > 2000:
+        for k in list(_CACHE)[:500]:
+            _CACHE.pop(k, None)
+
+
+def clean_html_to_markdown(node) -> str:
+    """Convert a BeautifulSoup node to simple markdown."""
+    parts: list[str] = []
+
+    def walk(el) -> None:
+        name = getattr(el, "name", None)
+        if name in ("script", "style", "noscript", "svg"):
+            return
+        if name in ("h1", "h2", "h3", "h4"):
+            text = el.get_text(" ", strip=True)
+            if text:
+                parts.append("#" * int(name[1]) + " " + text)
+            return
+        if name in ("p", "section", "div", "blockquote", "li"):
+            text = el.get_text(" ", strip=True)
+            if text:
+                parts.append(text)
+        elif name == "img":
+            src = el.get("data-src") or el.get("src") or ""
+            if src:
+                parts.append(f"![image]({src})")
+            return
+        elif name in ("br",):
+            parts.append("")
+            return
+        for child in el.children:
+            if getattr(child, "name", None):
+                walk(child)
+
+    walk(node)
+    out = "\n\n".join(p for p in parts if p and p.strip())
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    return out.strip()
+
+
+def parse_wechat(page: str, url: str) -> dict[str, Any]:
+    soup = BeautifulSoup(page, "lxml")
+    title_el = soup.select_one("#activity-name") or soup.select_one(".js_title_inner")
+    title = title_el.get_text(" ", strip=True) if title_el else ""
+    account_el = soup.select_one("#js_name")
+    account = account_el.get_text(" ", strip=True) if account_el else ""
+    content_el = soup.select_one("#js_content")
+    if content_el is None:
+        raise HTTPException(status_code=422, detail="not a WeChat article page (js_content missing)")
+    markdown = clean_html_to_markdown(content_el)
+    ct = re.search(r'var\s+ct\s*=\s*"(\d+)"', page)
+    published = None
+    if ct:
+        published = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(ct.group(1))))
+    images = []
+    for img in content_el.select("img"):
+        src = img.get("data-src") or img.get("src")
+        if src:
+            images.append(src)
+    return {
+        "url": url,
+        "title": title,
+        "account": account,
+        "published_at": published,
+        "markdown": markdown,
+        "images": images[:30],
+        "chars": len(markdown),
+    }
+
+
+TG_MSG_RE = re.compile(r'data-post="([^"]+)"')
+
+
+def parse_telegram(page: str, channel: str, limit: int) -> dict[str, Any]:
+    soup = BeautifulSoup(page, "lxml")
+    posts: list[dict[str, Any]] = []
+    for wrap in soup.select(".tgme_widget_message_wrap")[-limit:]:
+        body = wrap.select_one(".tgme_widget_message_text")
+        if body is None:
+            continue
+        text = body.get_text("\n", strip=True)
+        date_el = wrap.select_one(".tgme_widget_message_date time")
+        views_el = wrap.select_one(".tgme_widget_message_views")
+        link_el = wrap.select_one("a.tgme_widget_message_date")
+        photos = []
+        for photo in wrap.select(".tgme_widget_message_photo_wrap"):
+            style = photo.get("style") or ""
+            m = re.search(r"url\('([^']+)'\)", style)
+            if m:
+                photos.append(m.group(1))
+        post_id = None
+        m = re.search(r"t\.me/(?:s/)?([^/\"?]+)/(\d+)", link_el.get("href", "")) if link_el else None
+        if m:
+            channel = m.group(1)
+            post_id = int(m.group(2))
+        posts.append(
+            {
+                "id": post_id,
+                "date": date_el.get("datetime") if date_el else None,
+                "text": text,
+                "views": views_el.get_text(strip=True) if views_el else None,
+                "url": link_el.get("href") if link_el else None,
+                "photos": photos,
+            }
+        )
+    return {"channel": channel, "count": len(posts), "posts": posts}
+
+
+async def fetch(url: str, ua: str, max_bytes: int = 6_000_000) -> str:
+    async with httpx.AsyncClient(follow_redirects=True, timeout=25) as client:
+        resp = await client.get(url, headers={"User-Agent": ua, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"})
+        resp.raise_for_status()
+        if len(resp.content) > max_bytes:
+            raise HTTPException(status_code=413, detail="page too large")
+        return resp.text
+
+
+# ---------------------------------------------------------------------------
+# x402 payment middleware
+# ---------------------------------------------------------------------------
+facilitator = HTTPFacilitatorClient({"url": FACILITATOR_URL})
+server = x402ResourceServer(facilitator)
+server.register("eip155:8453", ExactEvmServerScheme())
+
+ROUTES = {
+    "GET /v1/wechat": {
+        "accepts": {
+            "scheme": "exact",
+            "payTo": PAY_TO,
+            "price": "$0.005",
+            "network": "eip155:8453",
+        },
+        "description": "Read a WeChat public-account article and return clean Markdown with title, account and publish time.",
+        "service_name": "ChinaWire",
+        "tags": ["china", "wechat", "content", "markdown"],
+        "extensions": {
+            "bazaar": {
+                "info": {
+                    "input": {
+                        "type": "http",
+                        "method": "GET",
+                        "queryParams": {"url": {"type": "string", "description": "mp.weixin.qq.com article URL"}},
+                    },
+                    "output": {"type": "json", "example": {"title": "…", "account": "…", "published_at": "…", "markdown": "…"}},
+                }
+            }
+        },
+    },
+    "GET /v1/telegram/*": {
+        "accepts": {
+            "scheme": "exact",
+            "payTo": PAY_TO,
+            "price": "$0.003",
+            "network": "eip155:8453",
+        },
+        "description": "Read recent posts from a public Telegram channel preview (t.me/s/<channel>): text, date, views and photo URLs.",
+        "service_name": "ChinaWire",
+        "tags": ["telegram", "crypto", "social", "content"],
+        "extensions": {
+            "bazaar": {
+                "info": {
+                    "input": {
+                        "type": "http",
+                        "method": "GET",
+                        "pathParams": {
+                            "channel": {"type": "string", "description": "Telegram channel username"},
+                        },
+                        "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
+                    },
+                    "output": {"type": "json", "example": {"channel": "cointelegraph", "count": 20, "posts": [{"id": 1, "text": "…"}]}},
+                }
+            }
+        },
+    },
+}
+
+app = FastAPI(title="ChinaWire", version="1.0.0")
+
+
+@app.middleware("http")
+async def x402_mw(request: Request, call_next):
+    return await payment_middleware(ROUTES, server)(request, call_next)
+
+
+# ---------------------------------------------------------------------------
+# Free demo / landing
+# ---------------------------------------------------------------------------
+DEMO_HITS: dict[str, list[float]] = {}
+DEMO_LIMIT = 10
+DEMO_WINDOW = 3600
+
+
+def demo_allowed(ip: str) -> bool:
+    now = time.time()
+    hits = [t for t in DEMO_HITS.get(ip, []) if now - t < DEMO_WINDOW]
+    if len(hits) >= DEMO_LIMIT:
+        DEMO_HITS[ip] = hits
+        return False
+    hits.append(now)
+    DEMO_HITS[ip] = hits
+    return True
+
+
+@app.get("/", response_class=HTMLResponse)
+async def index() -> str:
+    return f"""<!doctype html><html><head><meta charset="utf-8">
+<title>ChinaWire — Chinese web content API for agents</title>
+<style>body{{font-family:ui-sans-serif,system-ui;max-width:760px;margin:40px auto;padding:0 16px;line-height:1.6;color:#111}}code,pre{{background:#f3f4f6;padding:2px 4px;border-radius:4px}}pre{{padding:12px;overflow:auto}}h1{{margin-bottom:0}}</style>
+</head><body>
+<h1>ChinaWire</h1>
+<p>Machine-readable Chinese web content for AI agents. Pay per call in USDC on Base via x402 — no API key, no signup.</p>
+<h2>Endpoints</h2>
+<ul>
+<li><code>GET /v1/wechat?url=&lt;mp.weixin.qq.com article&gt;</code> — $0.005 → title, account, published_at, markdown, images</li>
+<li><code>GET /v1/telegram/&lt;channel&gt;?limit=20</code> — $0.003 → recent public-channel posts (text, date, views, photos)</li>
+</ul>
+<h2>Free demo</h2>
+<p><a href="/demo/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">/demo/wechat</a> · <a href="/demo/telegram/cointelegraph?limit=5">/demo/telegram/cointelegraph</a> (10 req/hour/IP)</p>
+<h2>Pay with x402</h2>
+<pre>curl -i "{BASE_URL}/v1/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA"</pre>
+<p>Without payment the API returns HTTP 402 with a <code>payment-required</code> header describing an exact USDC transfer on Base (eip155:8453). Pay it with any x402 client and retry with the <code>PAYMENT-SIGNATURE</code> header.</p>
+<p>Source: <a href="https://github.com/fgfg12138/chinawire">github.com/fgfg12138/chinawire</a></p>
+</body></html>"""
+
+
+@app.get("/health")
+async def health() -> dict[str, bool]:
+    return {"ok": True}
+
+
+@app.get("/demo/wechat")
+async def demo_wechat(request: Request, url: str) -> JSONResponse:
+    if not demo_allowed(request.client.host if request.client else "unknown"):
+        raise HTTPException(status_code=429, detail="demo limit reached")
+    if "mp.weixin.qq.com" not in url:
+        raise HTTPException(status_code=400, detail="only mp.weixin.qq.com URLs")
+    key = "wx:" + url
+    data = cache_get(key)
+    if data is None:
+        page = await fetch(url, UA_WECHAT)
+        data = parse_wechat(page, url)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
+@app.get("/demo/telegram/{channel}")
+async def demo_telegram(request: Request, channel: str, limit: int = 5) -> JSONResponse:
+    if not demo_allowed(request.client.host if request.client else "unknown"):
+        raise HTTPException(status_code=429, detail="demo limit reached")
+    limit = max(1, min(limit, 20))
+    key = f"tg:{channel}:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch(f"https://t.me/s/{channel}", UA_DESKTOP)
+        data = parse_telegram(page, channel, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
+@app.get("/v1/wechat")
+async def wechat(url: str) -> JSONResponse:
+    if "mp.weixin.qq.com" not in url:
+        raise HTTPException(status_code=400, detail="only mp.weixin.qq.com URLs")
+    key = "wx:" + url
+    data = cache_get(key)
+    if data is None:
+        page = await fetch(url, UA_WECHAT)
+        data = parse_wechat(page, url)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
+@app.get("/v1/telegram/{channel}")
+async def telegram(channel: str, limit: int = 20) -> JSONResponse:
+    limit = max(1, min(limit, 50))
+    key = f"tg:{channel}:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch(f"https://t.me/s/{channel}", UA_DESKTOP)
+        data = parse_telegram(page, channel, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="127.0.0.1", port=PORT)
