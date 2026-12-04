@@ -16,7 +16,7 @@ from typing import Any
 import httpx
 from bs4 import BeautifulSoup
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from x402 import x402ResourceServer
 from x402.http import HTTPFacilitatorClient
 from x402.http.middleware.fastapi import payment_middleware
@@ -373,6 +373,7 @@ async def index() -> str:
 <li><code>GET /v1/telegram/&lt;channel&gt;?limit=20</code> — $0.003 → recent public-channel posts (text, date, views, photos)</li>
 </ul>
 <h2>Free demo</h2>
+<p><a href="/tools/wechat">Free browser tool: WeChat article → Markdown</a></p>
 <p><a href="/demo/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">/demo/wechat</a> · <a href="/demo/telegram/cointelegraph?limit=5">/demo/telegram/cointelegraph</a> (10 req/hour/IP)</p>
 <h2>Pay with x402</h2>
 <pre>curl -i "{BASE_URL}/v1/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA"</pre>
@@ -467,6 +468,43 @@ async def news(limit: int = 20) -> JSONResponse:
         data = parse_news(page, limit)
         cache_set(key, data)
     return JSONResponse(data)
+
+
+@app.get("/robots.txt", response_class=PlainTextResponse)
+async def robots() -> str:
+    return f"User-agent: *\nAllow: /\nSitemap: {BASE_URL}/sitemap.xml\n"
+
+
+@app.get("/sitemap.xml")
+async def sitemap() -> Response:
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/llms.txt"]
+    body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
+    body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
+    body += "</urlset>\n"
+    return Response(content=body, media_type="application/xml")
+
+
+@app.get("/tools/wechat", response_class=HTMLResponse)
+async def tools_wechat() -> str:
+    return """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WeChat Article to Markdown - ChinaWire</title>
+<meta name="description" content="Paste a WeChat public-account article link and get clean Markdown: title, account, publish time and body. Free demo of the ChinaWire API.">
+<style>body{font-family:system-ui,sans-serif;max-width:780px;margin:40px auto;padding:0 16px;line-height:1.5}
+input{width:100%;padding:10px;font-size:15px;box-sizing:border-box}button{padding:10px 18px;font-size:15px;margin-top:8px;cursor:pointer}
+pre{background:#f5f5f5;padding:16px;white-space:pre-wrap;word-break:break-word;border-radius:8px}</style></head>
+<body><h1>微信公众号文章 → Markdown</h1>
+<p>粘贴 mp.weixin.qq.com 文章链接，免费转换（每小时 10 次）。API 客户可按次付费调用更多端点。</p>
+<form id="f"><input id="u" placeholder="https://mp.weixin.qq.com/s/..." required><button type="submit">转换</button></form>
+<p id="st"></p><pre id="out"></pre>
+<script>
+const f=document.getElementById('f'),u=document.getElementById('u'),out=document.getElementById('out'),st=document.getElementById('st');
+f.addEventListener('submit',async e=>{e.preventDefault();st.textContent='加载中…';out.textContent='';
+try{const r=await fetch('/demo/wechat?url='+encodeURIComponent(u.value));const j=await r.json();
+if(!r.ok){st.textContent='失败：'+(j.detail||r.status);return;}
+st.textContent='成功';out.textContent='# '+j.title+'\n\n> '+j.account+' · '+j.published_at+'\n\n'+j.markdown;}
+catch(err){st.textContent='请求失败：'+err;}});
+</script></body></html>"""
 
 
 @app.get("/llms.txt", response_class=HTMLResponse)
