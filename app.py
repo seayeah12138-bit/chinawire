@@ -411,7 +411,7 @@ ROUTES = {
             }
         },
     },
-    "GET /v1/telegram/*": {
+    "GET /v1/telegram/:channel": {
         "accepts": {
             "scheme": "exact",
             "payTo": PAY_TO,
