@@ -1,4 +1,4 @@
-﻿"""ChinaWire 鈥?paid API for Chinese web content (WeChat articles) and Telegram public channels.
+"""ChinaWire — paid API for Chinese web content (WeChat articles) and Telegram public channels.
 
 Serves machine-readable content for AI agents, paid per call in USDC on Base via x402.
 """
@@ -181,7 +181,7 @@ def parse_news(page: str, limit: int) -> dict[str, Any]:
     for a in soup.select('a[href^="/article/"]'):
         title_el = a.select_one(".carousel_title") or a.select_one("h1, h2, h3, h4")
         title = title_el.get_text(" ", strip=True) if title_el else a.get_text(" ", strip=True)
-        title = re.split(r"\s+\d+\s*(?:绉掑墠|鍒嗛挓鍓峾灏忔椂鍓峾澶╁墠)|\s+\d+\s*(?:seconds?|minutes?|hours?|days?)\s+ago|\s+a few seconds ago|\s+just now|\s+ChainCatcher\s+娑堟伅", title, maxsplit=1)[0].strip()
+        title = re.split(r"\s+\d+\s*(?:秒前|分钟前|小时前|天前)|\s+\d+\s*(?:seconds?|minutes?|hours?|days?)\s+ago|\s+a few seconds ago|\s+just now|\s+ChainCatcher\s+消息", title, maxsplit=1)[0].strip()
         href = a.get("href") or ""
         if not title or href in seen or len(title) < 6:
             continue
@@ -217,7 +217,7 @@ ROUTES = {
                         "method": "GET",
                         "queryParams": {"url": {"type": "string", "description": "mp.weixin.qq.com article URL"}},
                     },
-                    "output": {"type": "json", "example": {"title": "鈥?, "account": "鈥?, "published_at": "鈥?, "markdown": "鈥?}},
+                    "output": {"type": "json", "example": {"title": "…", "account": "…", "published_at": "…", "markdown": "…"}},
                 }
             }
         },
@@ -239,9 +239,9 @@ ROUTES = {
                         "type": "http",
                         "method": "POST",
                         "bodyType": "json",
-                        "body": {"urls": ["https://mp.weixin.qq.com/s/鈥?]},
+                        "body": {"urls": ["https://mp.weixin.qq.com/s/…"]},
                     },
-                    "output": {"type": "json", "example": {"results": [{"url": "鈥?, "title": "鈥?, "markdown": "鈥?}]}},
+                    "output": {"type": "json", "example": {"results": [{"url": "…", "title": "…", "markdown": "…"}]}},
                 }
             }
         },
@@ -264,7 +264,7 @@ ROUTES = {
                         "method": "GET",
                         "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
                     },
-                    "output": {"type": "json", "example": {"source": "chaincatcher", "count": 20, "items": [{"id": 2309871, "title": "鈥?}]}},
+                    "output": {"type": "json", "example": {"source": "chaincatcher", "count": 20, "items": [{"id": 2309871, "title": "…"}]}},
                 }
             }
         },
@@ -290,7 +290,7 @@ ROUTES = {
                         },
                         "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
                     },
-                    "output": {"type": "json", "example": {"channel": "cointelegraph", "count": 20, "posts": [{"id": 1, "text": "鈥?}]}},
+                    "output": {"type": "json", "example": {"channel": "cointelegraph", "count": 20, "posts": [{"id": 1, "text": "…"}]}},
                 }
             }
         },
@@ -334,18 +334,18 @@ def demo_allowed(ip: str) -> bool:
 @app.get("/", response_class=HTMLResponse)
 async def index() -> str:
     return f"""<!doctype html><html><head><meta charset="utf-8">
-<title>ChinaWire 鈥?Chinese web content API for agents</title>
+<title>ChinaWire — Chinese web content API for agents</title>
 <style>body{{font-family:ui-sans-serif,system-ui;max-width:760px;margin:40px auto;padding:0 16px;line-height:1.6;color:#111}}code,pre{{background:#f3f4f6;padding:2px 4px;border-radius:4px}}pre{{padding:12px;overflow:auto}}h1{{margin-bottom:0}}</style>
 </head><body>
 <h1>ChinaWire</h1>
-<p>Machine-readable Chinese web content for AI agents. Pay per call in USDC on Base via x402 鈥?no API key, no signup.</p>
+<p>Machine-readable Chinese web content for AI agents. Pay per call in USDC on Base via x402 — no API key, no signup.</p>
 <h2>Endpoints</h2>
 <ul>
-<li><code>GET /v1/wechat?url=&lt;mp.weixin.qq.com article&gt;</code> 鈥?$0.005 鈫?title, account, published_at, markdown, images</li>
-<li><code>GET /v1/telegram/&lt;channel&gt;?limit=20</code> 鈥?$0.003 鈫?recent public-channel posts (text, date, views, photos)</li>
+<li><code>GET /v1/wechat?url=&lt;mp.weixin.qq.com article&gt;</code> — $0.005 → title, account, published_at, markdown, images</li>
+<li><code>GET /v1/telegram/&lt;channel&gt;?limit=20</code> — $0.003 → recent public-channel posts (text, date, views, photos)</li>
 </ul>
 <h2>Free demo</h2>
-<p><a href="/demo/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">/demo/wechat</a> 路 <a href="/demo/telegram/cointelegraph?limit=5">/demo/telegram/cointelegraph</a> (10 req/hour/IP)</p>
+<p><a href="/demo/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">/demo/wechat</a> · <a href="/demo/telegram/cointelegraph?limit=5">/demo/telegram/cointelegraph</a> (10 req/hour/IP)</p>
 <h2>Pay with x402</h2>
 <pre>curl -i "{BASE_URL}/v1/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA"</pre>
 <p>Without payment the API returns HTTP 402 with a <code>payment-required</code> header describing an exact USDC transfer on Base (eip155:8453). Pay it with any x402 client and retry with the <code>PAYMENT-SIGNATURE</code> header.</p>

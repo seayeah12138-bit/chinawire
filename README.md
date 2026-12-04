@@ -1,6 +1,6 @@
 # ChinaWire
 
-Machine-readable Chinese web content for AI agents, paid per call in **USDC on Base** via [x402](https://x402.org) 鈥?no API key, no signup.
+Machine-readable Chinese web content for AI agents, paid per call in **USDC on Base** via [x402](https://x402.org) — no API key, no signup.
 
 Live endpoint: **https://chinawire.141.148.180.216.sslip.io**
 
@@ -39,7 +39,6 @@ PAY_TO=0xYourWallet BASE_URL=http://localhost:8091 uvicorn app:app --port 8091
 ## License
 
 MIT
-
 ## Source
 
 https://github.com/seayeah12138-bit/chinawire
