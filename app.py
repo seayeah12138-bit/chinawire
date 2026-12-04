@@ -470,6 +470,7 @@ async def index() -> str:
 </ul>
 <h2>Free demo</h2>
 <p><a href="/tools/wechat">Free browser tool: WeChat article → Markdown</a></p>
+<p><a href="/buy">Buy with USDC — manual checkout (0.005 USDC on Base, paste the tx hash)</a></p>
 <p><a href="/demo/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">/demo/wechat</a> · <a href="/demo/telegram/cointelegraph?limit=5">/demo/telegram/cointelegraph</a> (10 req/hour/IP)</p>
 <h2>Pay with x402</h2>
 <pre>curl -i "{BASE_URL}/v1/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA"</pre>
@@ -631,7 +632,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/preview/wechat", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/preview/wechat", "/buy", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -688,6 +689,121 @@ async def baidu(limit: int = 20) -> JSONResponse:
     return JSONResponse(data)
 
 
+BASE_RPC = os.environ.get("BASE_RPC", "https://mainnet.base.org")
+USDC_ADDRESS = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+USED_TX_FILE = os.environ.get("USED_TX_FILE", "/opt/zhuanqian/chinawire/used_tx.json")
+PRICE_UNITS = 5000  # 0.005 USDC
+
+
+def load_used_tx() -> set[str]:
+    try:
+        with open(USED_TX_FILE, encoding="utf-8") as fh:
+            return set(json.load(fh))
+    except Exception:
+        return set()
+
+
+USED_TX = load_used_tx()
+
+
+def save_used_tx() -> None:
+    try:
+        with open(USED_TX_FILE, "w", encoding="utf-8") as fh:
+            json.dump(sorted(USED_TX), fh)
+    except Exception:
+        pass
+
+
+async def rpc_call(method: str, params: list) -> dict:
+    async with httpx.AsyncClient(timeout=25) as client:
+        resp = await client.post(BASE_RPC, json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+        resp.raise_for_status()
+        return resp.json()
+
+
+async def verify_usdc(tx_hash: str, min_units: int) -> tuple[bool, str]:
+    if not re.fullmatch(r"0x[0-9a-fA-F]{64}", tx_hash or ""):
+        return False, "invalid transaction hash"
+    if tx_hash.lower() in USED_TX:
+        return False, "this transaction was already used"
+    data = await rpc_call("eth_getTransactionReceipt", [tx_hash])
+    receipt = data.get("result")
+    if not receipt:
+        return False, "transaction not found or still pending"
+    if int(receipt.get("status", "0x0"), 16) != 1:
+        return False, "transaction failed on-chain"
+    for log in receipt.get("logs", []):
+        if (log.get("address") or "").lower() != USDC_ADDRESS.lower():
+            continue
+        topics = log.get("topics") or []
+        if len(topics) < 3 or topics[0].lower() != TRANSFER_TOPIC:
+            continue
+        to_addr = "0x" + topics[2][-40:]
+        if to_addr.lower() != PAY_TO.lower():
+            continue
+        try:
+            amount = int(log.get("data", "0x0"), 16)
+        except ValueError:
+            continue
+        if amount >= min_units:
+            return True, str(amount)
+    return False, "no matching USDC transfer to the payment address"
+
+
+@app.get("/buy", response_class=HTMLResponse)
+async def buy_page() -> str:
+    return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Buy ChinaWire - WeChat article Markdown</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 16px;line-height:1.55}}
+input,button{{font-size:15px}}input{{width:100%;padding:10px;box-sizing:border-box}}button{{padding:10px 18px;margin-top:8px;cursor:pointer}}
+code{{background:#f3f3f3;padding:2px 6px;border-radius:4px}}pre{{background:#f5f5f5;padding:16px;white-space:pre-wrap;word-break:break-word;border-radius:8px}}</style></head>
+<body><h1>ChinaWire — 公众号文章转 Markdown</h1>
+<p>价格 <b>0.005 USDC</b>（Base 主网）。不需要 API key，也不需要 x402 客户端。</p>
+<ol>
+<li>用任意钱包向 <code>{PAY_TO}</code> 转账 <b>0.005 USDC</b>（Base 网络）。</li>
+<li>把交易哈希粘贴到下面，提交后即可拿到全文 Markdown。</li>
+</ol>
+<form id="f"><input id="url" placeholder="公众号文章链接 https://mp.weixin.qq.com/s/..." required>
+<input id="tx" placeholder="0x... 交易哈希" required><button type="submit">提交并获取全文</button></form>
+<p id="st"></p><pre id="out"></pre>
+<script>
+const f=document.getElementById('f'),st=document.getElementById('st'),out=document.getElementById('out');
+f.addEventListener('submit',async e=>{{e.preventDefault();st.textContent='正在链上核对…';out.textContent='';
+try{{const r=await fetch('/buy/claim',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{url:document.getElementById('url').value,tx_hash:document.getElementById('tx').value}})}});
+const j=await r.json();
+if(!r.ok){{st.textContent='失败：'+(j.detail||r.status);return;}}
+st.textContent='支付已确认';out.textContent='# '+j.title+'\n\n> '+j.account+' · '+j.published_at+'\n\n'+j.markdown;}}
+catch(err){{st.textContent='请求失败：'+err;}}}});
+</script></body></html>"""
+
+
+@app.post("/buy/claim")
+async def buy_claim(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="invalid JSON")
+    url = (body.get("url") or "").strip()
+    tx_hash = (body.get("tx_hash") or "").strip()
+    require_host(url, WECHAT_HOSTS)
+    try:
+        ok, detail = await verify_usdc(tx_hash, PRICE_UNITS)
+    except Exception:
+        raise HTTPException(status_code=502, detail="could not reach the Base RPC")
+    if not ok:
+        raise HTTPException(status_code=400, detail=detail)
+    USED_TX.add(tx_hash.lower())
+    save_used_tx()
+    key = "wx:" + url
+    data = cache_get(key)
+    if data is None:
+        page = await fetch(url, UA_WECHAT, WECHAT_HOSTS)
+        data = parse_wechat(page, url)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
 @app.get("/llms.txt", response_class=HTMLResponse)
 async def llms() -> str:
     text = """# ChinaWire
@@ -696,6 +812,7 @@ ChinaWire is a pay-per-call API for Chinese web content, built for AI agents.
 
 ## Endpoints
 
+- GET __BASE__/buy - manual USDC checkout (0.005 USDC on Base, paste the tx hash) for the full article
 - GET __BASE__/preview/wechat?url=<mp.weixin.qq.com article> - free - title, account, published_at and a 300-char excerpt
 - GET __BASE__/v1/wechat?url=<mp.weixin.qq.com article> - $0.005 - title, account, published_at, markdown, images
 
