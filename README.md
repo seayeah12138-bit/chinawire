@@ -2,7 +2,7 @@
 
 Machine-readable Chinese web content for AI agents, paid per call in **USDC on Base** via [x402](https://x402.org) — no API key, no signup.
 
-Live endpoint: **https://chinawire.141.148.180.216.sslip.io**
+Live endpoint: **https://api.seayeah.top**
 
 ## Endpoints
 
@@ -17,7 +17,7 @@ Live endpoint: **https://chinawire.141.148.180.216.sslip.io**
 ## Pay with x402
 
 ```bash
-curl -i "https://chinawire.141.148.180.216.sslip.io/v1/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA"
+curl -i "https://api.seayeah.top/v1/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA"
 ```
 
 Without payment you get `HTTP 402` with a `payment-required` header describing an exact USDC transfer on Base (`eip155:8453`, asset `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`). Any x402 client can sign the payment and retry with the `PAYMENT-SIGNATURE` header. Settlement is handled by the public [PayAI facilitator](https://facilitator.payai.network).
