@@ -63,38 +63,51 @@ def cache_set(key: str, value: Any) -> None:
 
 
 def clean_html_to_markdown(node) -> str:
-    """Convert a BeautifulSoup node to simple markdown."""
+    """Convert a BeautifulSoup node to simple Markdown (no duplicated text)."""
     parts: list[str] = []
+    buf: list[str] = []
+
+    def flush() -> None:
+        if buf:
+            parts.append(" ".join(buf).strip())
+            buf.clear()
 
     def walk(el) -> None:
-        name = getattr(el, "name", None)
-        if name in ("script", "style", "noscript", "svg"):
-            return
-        if name in ("h1", "h2", "h3", "h4"):
-            text = el.get_text(" ", strip=True)
-            if text:
-                parts.append("#" * int(name[1]) + " " + text)
-            return
-        if name in ("p", "section", "div", "blockquote", "li"):
-            text = el.get_text(" ", strip=True)
-            if text:
-                parts.append(text)
-        elif name == "img":
-            src = el.get("data-src") or el.get("src") or ""
-            if src:
-                parts.append(f"![image]({src})")
-            return
-        elif name in ("br",):
-            parts.append("")
-            return
         for child in el.children:
-            if getattr(child, "name", None):
+            if isinstance(child, str):
+                text = child.strip()
+                if text:
+                    buf.append(text)
+                continue
+            name = getattr(child, "name", None)
+            if not name:
+                continue
+            if name in ("script", "style", "noscript", "svg"):
+                continue
+            if name in ("h1", "h2", "h3", "h4"):
+                flush()
+                text = child.get_text(" ", strip=True)
+                if text:
+                    parts.append("#" * int(name[1]) + " " + text)
+                continue
+            if name == "img":
+                src = child.get("data-src") or child.get("src") or ""
+                if src:
+                    flush()
+                    parts.append(f"![image]({src})")
+                continue
+            if name == "br":
+                flush()
+                continue
+            if name in ("p", "div", "section", "blockquote", "li"):
+                walk(child)
+                flush()
+            else:
                 walk(child)
 
     walk(node)
-    out = "\n\n".join(p for p in parts if p and p.strip())
-    out = re.sub(r"\n{3,}", "\n\n", out)
-    return out.strip()
+    flush()
+    return re.sub(r"\n{3,}", "\n\n", "\n\n".join(p for p in parts if p and p.strip())).strip()
 
 
 def parse_wechat(page: str, url: str) -> dict[str, Any]:
