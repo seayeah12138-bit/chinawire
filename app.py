@@ -476,6 +476,7 @@ async def index() -> str:
 <p>Without payment the API returns HTTP 402 with a <code>payment-required</code> header describing an exact USDC transfer on Base (eip155:8453). Pay it with any x402 client and retry with the <code>PAYMENT-SIGNATURE</code> header.</p>
 <p>Source: <a href="https://github.com/seayeah12138-bit/chinawire">github.com/seayeah12138-bit/chinawire</a></p>
 <p>Write-up: <a href="https://dev.to/chinawire/serving-chinese-web-content-to-ai-agents-wechat-to-markdown-baidu-hot-search-and-x402-payments-hem">Serving Chinese web content to AI agents</a></p>
+<p>Guide: <a href="https://dev.to/chinawire/making-a-small-api-discoverable-by-ai-agents-what-worked-what-did-not-339a">Making a small API discoverable by AI agents</a></p>
 </body></html>"""
 
 
