@@ -754,7 +754,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/demo/trending/douyin", "/preview/wechat", "/buy", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/demo/trending/douyin", "/preview/wechat", "/buy", "/trial", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -1053,6 +1053,33 @@ async def trend_all(limit: int = 20) -> JSONResponse:
         data = await _trend_bundle(limit)
         cache_set(key, data)
     return JSONResponse(data)
+
+
+@app.get("/trial", response_class=HTMLResponse)
+async def trial_page() -> str:
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>ChinaWire free trial (wallet-signed)</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 16px;line-height:1.6}}
+code,pre{{background:#f5f5f5;border-radius:6px}}code{{padding:2px 5px}}pre{{padding:14px;white-space:pre-wrap;word-break:break-word}}</style></head>
+<body><h1>Free trial: one call per wallet</h1>
+<p>The free trial is tied to a wallet, not an IP, so agents behind shared cloud egress each get their own call.</p>
+<ol>
+<li>Get a one-time nonce: <code>curl {BASE_URL}/trial/nonce</code></li>
+<li>Sign the returned <code>message</code> with your wallet (EIP-191 personal_sign). Any EVM key works.</li>
+<li>Call a paid GET endpoint with <code>?trial=1</code> and the headers below.</li>
+</ol>
+<pre>curl -s "{BASE_URL}/trial/nonce"
+# -> {{"nonce":"...","message":"ChinaWire trial ...","expires_in":600}}
+
+# sign the message with your wallet, then:
+curl -s "{BASE_URL}/v1/news?limit=5&amp;trial=1" \
+  -H "x-trial-wallet: 0x..." \
+  -H "x-trial-signature: 0x..." \
+  -H "x-trial-nonce: ..."</pre>
+<p>Paid GET endpoints: <code>/v1/wechat</code>, <code>/v1/news</code>, <code>/v1/trending/baidu</code>, <code>/v1/trending/douyin</code>, <code>/v1/trending/all</code>, <code>/v1/telegram/&lt;channel&gt;</code>.</p>
+<p>No wallet tooling? Send 0.005 USDC on Base to <code>{PAY_TO}</code> and paste the tx hash at <a href="/buy">/buy</a>.</p>
+<p>Free samples: <a href="/demo/news?limit=5">/demo/news</a> · <a href="/demo/trending/baidu?limit=5">/demo/trending/baidu</a> · <a href="/demo/trending/douyin?limit=5">/demo/trending/douyin</a> · <a href="/demo/trending/all?limit=5">/demo/trending/all</a></p>
+</body></html>"""
 
 
 @app.get("/llms.txt", response_class=HTMLResponse)
