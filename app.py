@@ -320,7 +320,12 @@ ROUTES = {
     },
 }
 
-app = FastAPI(title="ChinaWire", version="1.0.0")
+app = FastAPI(
+    title="ChinaWire",
+    version="1.0.0",
+    description="Pay-per-call Chinese web content API: WeChat articles to Markdown, Telegram channel posts, Chinese crypto headlines. x402 USDC on Base.",
+    contact={"name": "ChinaWire", "email": "seayeah12138@gmail.com"},
+)
 
 
 @app.middleware("http")
