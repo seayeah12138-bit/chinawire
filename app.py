@@ -247,6 +247,13 @@ DEMO_LIMIT = 10
 DEMO_WINDOW = 3600
 
 
+def client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
 def demo_allowed(ip: str) -> bool:
     now = time.time()
     hits = [t for t in DEMO_HITS.get(ip, []) if now - t < DEMO_WINDOW]
@@ -287,7 +294,7 @@ async def health() -> dict[str, bool]:
 
 @app.get("/demo/wechat")
 async def demo_wechat(request: Request, url: str) -> JSONResponse:
-    if not demo_allowed(request.client.host if request.client else "unknown"):
+    if not demo_allowed(client_ip(request)):
         raise HTTPException(status_code=429, detail="demo limit reached")
     if "mp.weixin.qq.com" not in url:
         raise HTTPException(status_code=400, detail="only mp.weixin.qq.com URLs")
@@ -302,7 +309,7 @@ async def demo_wechat(request: Request, url: str) -> JSONResponse:
 
 @app.get("/demo/telegram/{channel}")
 async def demo_telegram(request: Request, channel: str, limit: int = 5) -> JSONResponse:
-    if not demo_allowed(request.client.host if request.client else "unknown"):
+    if not demo_allowed(client_ip(request)):
         raise HTTPException(status_code=429, detail="demo limit reached")
     limit = max(1, min(limit, 20))
     key = f"tg:{channel}:{limit}"
