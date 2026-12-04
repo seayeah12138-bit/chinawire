@@ -10,7 +10,7 @@ import json
 import os
 import re
 import time
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 from typing import Any
 
 import httpx
@@ -168,6 +168,7 @@ def parse_telegram(page: str, channel: str, limit: int) -> dict[str, Any]:
 WECHAT_HOSTS = {"mp.weixin.qq.com"}
 TELEGRAM_HOSTS = {"t.me"}
 NEWS_HOSTS = {"www.chaincatcher.com"}
+BAIDU_HOSTS = {"top.baidu.com"}
 
 
 def require_host(url: str, allowed: set[str]) -> None:
@@ -213,6 +214,21 @@ def parse_news(page: str, limit: int) -> dict[str, Any]:
         items.append({"id": int(m.group(1)) if m else None, "title": title, "url": "https://www.chaincatcher.com" + href})
     items.sort(key=lambda x: x["id"] or 0, reverse=True)
     return {"source": "chaincatcher", "count": len(items[:limit]), "items": items[:limit]}
+
+
+
+def parse_baidu(page: str, limit: int) -> dict[str, Any]:
+    words = re.findall(r'"word":"([^"]{2,80})"', page)
+    scores = re.findall(r'"hotScore":"?(\d+)"?', page)
+    items: list[dict[str, Any]] = []
+    for i, word in enumerate(words[:limit]):
+        items.append({
+            "rank": i + 1,
+            "word": word,
+            "hot": int(scores[i]) if i < len(scores) else None,
+            "url": "https://www.baidu.com/s?wd=" + quote(word),
+        })
+    return {"source": "baidu", "count": len(items), "items": items}
 
 # ---------------------------------------------------------------------------
 # x402 payment middleware
@@ -288,6 +304,29 @@ ROUTES = {
                         "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
                     },
                     "output": {"type": "json", "example": {"source": "chaincatcher", "count": 20, "items": [{"id": 2309871, "title": "…"}]}},
+                }
+            }
+        },
+    },
+    "GET /v1/trending/baidu": {
+        "accepts": {
+            "scheme": "exact",
+            "payTo": PAY_TO,
+            "price": "$0.002",
+            "network": "eip155:8453",
+        },
+        "description": "Live Baidu hot-search ranking (Chinese trending topics): rank, keyword, hot score and search URL.",
+        "service_name": "ChinaWire",
+        "tags": ["china", "trending", "baidu", "hot-search"],
+        "extensions": {
+            "bazaar": {
+                "info": {
+                    "input": {
+                        "type": "http",
+                        "method": "GET",
+                        "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
+                    },
+                    "output": {"type": "json", "example": {"source": "baidu", "count": 20, "items": [{"rank": 1, "word": "…", "hot": 7904159}]}},
                 }
             }
         },
@@ -477,7 +516,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -507,6 +546,33 @@ catch(err){st.textContent='请求失败：'+err;}});
 </script></body></html>"""
 
 
+
+@app.get("/demo/trending/baidu")
+async def demo_baidu(request: Request, limit: int = 10) -> JSONResponse:
+    if not demo_allowed(client_ip(request)):
+        raise HTTPException(status_code=429, detail="demo limit reached")
+    limit = max(1, min(limit, 50))
+    key = f"baidu:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch("https://top.baidu.com/board?tab=realtime", UA_DESKTOP, BAIDU_HOSTS)
+        data = parse_baidu(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
+@app.get("/v1/trending/baidu")
+async def baidu(limit: int = 20) -> JSONResponse:
+    limit = max(1, min(limit, 50))
+    key = f"baidu:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch("https://top.baidu.com/board?tab=realtime", UA_DESKTOP, BAIDU_HOSTS)
+        data = parse_baidu(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
 @app.get("/llms.txt", response_class=HTMLResponse)
 async def llms() -> str:
     text = """# ChinaWire
@@ -519,6 +585,7 @@ ChinaWire is a pay-per-call API for Chinese web content, built for AI agents.
 - POST __BASE__/v1/wechat/batch - $0.01 - JSON body {"urls": [...]} up to 10 articles
 - GET __BASE__/v1/telegram/<channel>?limit=20 - $0.003 - recent posts from a public Telegram channel preview
 - GET __BASE__/v1/news?limit=20 - $0.002 - ChainCatcher Chinese crypto news headlines
+- GET __BASE__/v1/trending/baidu?limit=20 - $0.002 - Baidu hot-search ranking (Chinese trending topics)
 - GET __BASE__/demo/wechat?url=... and /demo/telegram/<channel> - free, 10 req/hour/IP
 - GET __BASE__/health - free
 
