@@ -173,6 +173,24 @@ async def fetch(url: str, ua: str, max_bytes: int = 6_000_000) -> str:
         return resp.text
 
 
+
+def parse_news(page: str, limit: int) -> dict[str, Any]:
+    soup = BeautifulSoup(page, "lxml")
+    seen: set[str] = set()
+    items: list[dict[str, Any]] = []
+    for a in soup.select('a[href^="/article/"]'):
+        title_el = a.select_one(".carousel_title") or a.select_one("h1, h2, h3, h4")
+        title = title_el.get_text(" ", strip=True) if title_el else a.get_text(" ", strip=True)
+        title = re.split(r"\s+\d+\s*(?:秒前|分钟前|小时前|天前)|\s+\d+\s*(?:seconds?|minutes?|hours?|days?)\s+ago|\s+a few seconds ago|\s+just now|\s+ChainCatcher\s+消息", title, maxsplit=1)[0].strip()
+        href = a.get("href") or ""
+        if not title or href in seen or len(title) < 6:
+            continue
+        seen.add(href)
+        m = re.search(r"/article/(\d+)", href)
+        items.append({"id": int(m.group(1)) if m else None, "title": title, "url": "https://www.chaincatcher.com" + href})
+    items.sort(key=lambda x: x["id"] or 0, reverse=True)
+    return {"source": "chaincatcher", "count": len(items[:limit]), "items": items[:limit]}
+
 # ---------------------------------------------------------------------------
 # x402 payment middleware
 # ---------------------------------------------------------------------------
@@ -224,6 +242,29 @@ ROUTES = {
                         "body": {"urls": ["https://mp.weixin.qq.com/s/…"]},
                     },
                     "output": {"type": "json", "example": {"results": [{"url": "…", "title": "…", "markdown": "…"}]}},
+                }
+            }
+        },
+    },
+    "GET /v1/news": {
+        "accepts": {
+            "scheme": "exact",
+            "payTo": PAY_TO,
+            "price": "$0.002",
+            "network": "eip155:8453",
+        },
+        "description": "Headlines from ChainCatcher, a Chinese crypto/Web3 news outlet: id, title and URL for the latest articles.",
+        "service_name": "ChinaWire",
+        "tags": ["china", "crypto", "news", "headlines"],
+        "extensions": {
+            "bazaar": {
+                "info": {
+                    "input": {
+                        "type": "http",
+                        "method": "GET",
+                        "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
+                    },
+                    "output": {"type": "json", "example": {"source": "chaincatcher", "count": 20, "items": [{"id": 2309871, "title": "…"}]}},
                 }
             }
         },
@@ -371,6 +412,33 @@ async def telegram(channel: str, limit: int = 20) -> JSONResponse:
     return JSONResponse(data)
 
 
+
+@app.get("/demo/news")
+async def demo_news(request: Request, limit: int = 10) -> JSONResponse:
+    if not demo_allowed(client_ip(request)):
+        raise HTTPException(status_code=429, detail="demo limit reached")
+    limit = max(1, min(limit, 50))
+    key = f"news:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP)
+        data = parse_news(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
+@app.get("/v1/news")
+async def news(limit: int = 20) -> JSONResponse:
+    limit = max(1, min(limit, 50))
+    key = f"news:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP)
+        data = parse_news(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
 @app.get("/llms.txt", response_class=HTMLResponse)
 async def llms() -> str:
     text = """# ChinaWire
@@ -382,6 +450,7 @@ ChinaWire is a pay-per-call API for Chinese web content, built for AI agents.
 - GET __BASE__/v1/wechat?url=<mp.weixin.qq.com article> - $0.005 - title, account, published_at, markdown, images
 - POST __BASE__/v1/wechat/batch - $0.01 - JSON body {"urls": [...]} up to 10 articles
 - GET __BASE__/v1/telegram/<channel>?limit=20 - $0.003 - recent posts from a public Telegram channel preview
+- GET __BASE__/v1/news?limit=20 - $0.002 - ChainCatcher Chinese crypto news headlines
 - GET __BASE__/demo/wechat?url=... and /demo/telegram/<channel> - free, 10 req/hour/IP
 - GET __BASE__/health - free
 
