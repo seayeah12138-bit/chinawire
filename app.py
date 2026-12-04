@@ -380,8 +380,32 @@ app = FastAPI(
 )
 
 
+TRIALS: dict[str, bool] = {}
+
+
+def trial_allowed(request: Request) -> bool:
+    path = request.url.path
+    paid_get = path in ("/v1/wechat", "/v1/news", "/v1/trending/baidu") or path.startswith("/v1/telegram/")
+    if not paid_get:
+        return False
+    if path == "/v1/wechat" and not request.query_params.get("url"):
+        return False
+    if len(TRIALS) > 20000:
+        TRIALS.clear()
+    key = f"{time.strftime('%Y%m%d')}:{client_ip(request)}:{path}"
+    if key in TRIALS:
+        return False
+    TRIALS[key] = True
+    return True
+
+
 @app.middleware("http")
 async def x402_mw(request: Request, call_next):
+    if request.method.upper() == "GET" and not request.headers.get("payment-signature"):
+        if trial_allowed(request):
+            response = await call_next(request)
+            response.headers["x-china-wire-trial"] = "1"
+            return response
     return await payment_middleware(ROUTES, server)(request, call_next)
 
 
@@ -611,6 +635,8 @@ ChinaWire is a pay-per-call API for Chinese web content, built for AI agents.
 ## Endpoints
 
 - GET __BASE__/v1/wechat?url=<mp.weixin.qq.com article> - $0.005 - title, account, published_at, markdown, images
+
+Every paid GET endpoint gives the **first call per IP per day for free** (response header `x-china-wire-trial: 1`); later calls return HTTP 402.
 - POST __BASE__/v1/wechat/batch - $0.01 - JSON body {"urls": [...]} up to 10 articles
 - GET __BASE__/v1/telegram/<channel>?limit=20 - $0.003 - recent posts from a public Telegram channel preview
 - GET __BASE__/v1/news?limit=20 - $0.002 - ChainCatcher Chinese crypto news headlines
