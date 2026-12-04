@@ -804,6 +804,72 @@ async def buy_claim(request: Request) -> JSONResponse:
     return JSONResponse(data)
 
 
+BATCH_PRICE_UNITS = 10000  # 0.01 USDC
+
+
+@app.get("/buy/batch", response_class=HTMLResponse)
+async def buy_batch_page() -> str:
+    return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Buy ChinaWire batch - up to 10 articles</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 16px;line-height:1.55}}
+textarea,input,button{{font-size:15px}}textarea{{width:100%;height:160px;padding:10px;box-sizing:border-box}}input{{width:100%;padding:10px;box-sizing:border-box}}button{{padding:10px 18px;margin-top:8px;cursor:pointer}}
+code{{background:#f3f3f3;padding:2px 6px;border-radius:4px}}pre{{background:#f5f5f5;padding:16px;white-space:pre-wrap;word-break:break-word;border-radius:8px}}</style></head>
+<body><h1>ChinaWire 批量购买（最多 10 篇）</h1>
+<p>价格 <b>0.01 USDC</b>（Base 主网）。向 <code>{PAY_TO}</code> 转账后，粘贴交易哈希即可拿到每篇的 Markdown。</p>
+<form id="f"><textarea id="urls" placeholder="每行一个公众号链接，最多 10 个"></textarea>
+<input id="tx" placeholder="0x... 交易哈希" required><button type="submit">提交并获取全部</button></form>
+<p id="st"></p><pre id="out"></pre>
+<script>
+const f=document.getElementById('f'),st=document.getElementById('st'),out=document.getElementById('out');
+f.addEventListener('submit',async e=>{{e.preventDefault();st.textContent='正在链上核对…';out.textContent='';
+const urls=document.getElementById('urls').value.split('\n').map(s=>s.trim()).filter(Boolean);
+try{{const r=await fetch('/buy/batch/claim',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{urls:urls,tx_hash:document.getElementById('tx').value}})}});
+const j=await r.json();
+if(!r.ok){{st.textContent='失败：'+(j.detail||r.status);return;}}
+st.textContent='支付已确认，共 '+j.results.length+' 篇';out.textContent=j.results.map(x=>'# '+(x.title||x.url)+'\n\n'+(x.markdown||('ERROR: '+x.error))).join('\n\n---\n\n');}}
+catch(err){{st.textContent='请求失败：'+err;}}}});
+</script></body></html>"""
+
+
+@app.post("/buy/batch/claim")
+async def buy_batch_claim(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="invalid JSON")
+    urls = body.get("urls") or []
+    tx_hash = (body.get("tx_hash") or "").strip()
+    if not isinstance(urls, list) or not (1 <= len(urls) <= 10):
+        raise HTTPException(status_code=400, detail="urls must be a list of 1-10 URLs")
+    for u in urls:
+        require_host(u, WECHAT_HOSTS)
+    try:
+        ok, detail = await verify_usdc(tx_hash, BATCH_PRICE_UNITS)
+    except Exception:
+        raise HTTPException(status_code=502, detail="could not reach the Base RPC")
+    if not ok:
+        raise HTTPException(status_code=400, detail=detail)
+    USED_TX.add(tx_hash.lower())
+    save_used_tx()
+
+    async def one(u: str) -> dict:
+        key = "wx:" + u
+        data = cache_get(key)
+        if data is None:
+            try:
+                page = await fetch(u, UA_WECHAT, WECHAT_HOSTS)
+                data = parse_wechat(page, u)
+                cache_set(key, data)
+            except HTTPException as exc:
+                return {"url": u, "error": str(exc.detail)}
+            except Exception:
+                return {"url": u, "error": "fetch failed"}
+        return data
+
+    results = await asyncio.gather(*(one(u) for u in urls))
+    return JSONResponse({"price": "$0.01", "results": results})
+
+
 @app.get("/llms.txt", response_class=HTMLResponse)
 async def llms() -> str:
     text = """# ChinaWire
