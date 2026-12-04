@@ -388,6 +388,29 @@ ROUTES = {
             }
         },
     },
+    "GET /v1/trending/all": {
+        "accepts": {
+            "scheme": "exact",
+            "payTo": PAY_TO,
+            "price": "$0.005",
+            "network": "eip155:8453",
+        },
+        "description": "One-call China pulse: Baidu hot search, Douyin hot search and ChainCatcher crypto headlines in a single JSON response.",
+        "service_name": "ChinaWire",
+        "tags": ["china", "trending", "bundle", "hot-search"],
+        "extensions": {
+            "bazaar": {
+                "info": {
+                    "input": {
+                        "type": "http",
+                        "method": "GET",
+                        "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
+                    },
+                    "output": {"type": "json", "example": {"baidu": {"count": 20}, "douyin": {"count": 20}, "news": {"count": 20}}},
+                }
+            }
+        },
+    },
     "GET /v1/telegram/*": {
         "accepts": {
             "scheme": "exact",
@@ -996,6 +1019,42 @@ async def douyin(limit: int = 20) -> JSONResponse:
     return JSONResponse(data)
 
 
+
+async def _trend_bundle(limit: int) -> dict[str, Any]:
+    baidu_page = await fetch("https://top.baidu.com/board?tab=realtime", UA_DESKTOP, BAIDU_HOSTS)
+    douyin_page = await fetch("https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/", UA_MOBILE, DOUYIN_HOSTS)
+    news_page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP, NEWS_HOSTS)
+    return {
+        "baidu": parse_baidu(baidu_page, limit),
+        "douyin": parse_douyin(douyin_page, limit),
+        "news": parse_news(news_page, limit),
+    }
+
+
+@app.get("/demo/trending/all")
+async def demo_trend_all(request: Request, limit: int = 10) -> JSONResponse:
+    if not demo_allowed(client_ip(request)):
+        raise HTTPException(status_code=429, detail="demo limit reached")
+    limit = max(1, min(limit, 50))
+    key = f"all:{limit}"
+    data = cache_get(key)
+    if data is None:
+        data = await _trend_bundle(limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
+@app.get("/v1/trending/all")
+async def trend_all(limit: int = 20) -> JSONResponse:
+    limit = max(1, min(limit, 50))
+    key = f"all:{limit}"
+    data = cache_get(key)
+    if data is None:
+        data = await _trend_bundle(limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
 @app.get("/llms.txt", response_class=HTMLResponse)
 async def llms() -> str:
     text = """# ChinaWire
@@ -1014,6 +1073,7 @@ Free trial: `GET /trial/nonce`, sign the returned message with your wallet (EIP-
 - GET __BASE__/v1/news?limit=20 - $0.002 - ChainCatcher Chinese crypto news headlines
 - GET __BASE__/v1/trending/baidu?limit=20 - $0.002 - Baidu hot-search ranking (Chinese trending topics)
 - GET __BASE__/v1/trending/douyin?limit=20 - $0.002 - Douyin hot-search ranking
+- GET __BASE__/v1/trending/all?limit=20 - $0.005 - Baidu + Douyin hot search and crypto headlines in one call
 - GET __BASE__/demo/wechat?url=... and /demo/telegram/<channel> - free, 10 req/hour/IP
 - GET __BASE__/health - free
 
