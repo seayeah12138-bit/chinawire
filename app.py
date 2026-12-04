@@ -381,6 +381,22 @@ app = FastAPI(
 
 
 TRIALS: dict[str, bool] = {}
+RATE_HITS: dict[str, list[float]] = {}
+RATE_LIMIT = 120
+RATE_WINDOW = 60
+
+
+def rate_ok(ip: str) -> bool:
+    now = time.time()
+    hits = [t for t in RATE_HITS.get(ip, []) if now - t < RATE_WINDOW]
+    if len(hits) >= RATE_LIMIT:
+        RATE_HITS[ip] = hits
+        return False
+    hits.append(now)
+    RATE_HITS[ip] = hits
+    if len(RATE_HITS) > 20000:
+        RATE_HITS.clear()
+    return True
 
 
 def trial_allowed(request: Request) -> bool:
@@ -403,6 +419,8 @@ def trial_allowed(request: Request) -> bool:
 
 @app.middleware("http")
 async def x402_mw(request: Request, call_next):
+    if request.url.path != "/health" and not rate_ok(client_ip(request)):
+        return JSONResponse({"error": "rate limit exceeded"}, status_code=429)
     if request.method.upper() == "GET" and not request.headers.get("payment-signature"):
         if trial_allowed(request):
             response = await call_next(request)
