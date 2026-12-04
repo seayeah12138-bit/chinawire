@@ -10,6 +10,7 @@ import json
 import os
 import re
 import time
+from urllib.parse import urljoin, urlparse
 from typing import Any
 
 import httpx
@@ -164,13 +165,35 @@ def parse_telegram(page: str, channel: str, limit: int) -> dict[str, Any]:
     return {"channel": channel, "count": len(posts), "posts": posts}
 
 
-async def fetch(url: str, ua: str, max_bytes: int = 6_000_000) -> str:
-    async with httpx.AsyncClient(follow_redirects=True, timeout=25) as client:
-        resp = await client.get(url, headers={"User-Agent": ua, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"})
-        resp.raise_for_status()
-        if len(resp.content) > max_bytes:
-            raise HTTPException(status_code=413, detail="page too large")
-        return resp.text
+WECHAT_HOSTS = {"mp.weixin.qq.com"}
+TELEGRAM_HOSTS = {"t.me"}
+NEWS_HOSTS = {"www.chaincatcher.com"}
+
+
+def require_host(url: str, allowed: set[str]) -> None:
+    p = urlparse(url)
+    if p.scheme not in ("http", "https") or not p.hostname or p.hostname not in allowed:
+        raise HTTPException(status_code=400, detail="URL host not allowed")
+
+
+async def fetch(url: str, ua: str, allowed: set[str], max_bytes: int = 6_000_000) -> str:
+    require_host(url, allowed)
+    async with httpx.AsyncClient(follow_redirects=False, timeout=25) as client:
+        current = url
+        for _ in range(3):
+            resp = await client.get(current, headers={"User-Agent": ua, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"})
+            if resp.status_code in (301, 302, 303, 307, 308):
+                loc = resp.headers.get("location")
+                if not loc:
+                    raise HTTPException(status_code=502, detail="bad redirect")
+                current = urljoin(current, loc)
+                require_host(current, allowed)
+                continue
+            resp.raise_for_status()
+            if len(resp.content) > max_bytes:
+                raise HTTPException(status_code=413, detail="page too large")
+            return resp.text
+        raise HTTPException(status_code=502, detail="too many redirects")
 
 
 
@@ -362,12 +385,11 @@ async def health() -> dict[str, bool]:
 async def demo_wechat(request: Request, url: str) -> JSONResponse:
     if not demo_allowed(client_ip(request)):
         raise HTTPException(status_code=429, detail="demo limit reached")
-    if "mp.weixin.qq.com" not in url:
-        raise HTTPException(status_code=400, detail="only mp.weixin.qq.com URLs")
+    require_host(url, WECHAT_HOSTS)
     key = "wx:" + url
     data = cache_get(key)
     if data is None:
-        page = await fetch(url, UA_WECHAT)
+        page = await fetch(url, UA_WECHAT, WECHAT_HOSTS)
         data = parse_wechat(page, url)
         cache_set(key, data)
     return JSONResponse(data)
@@ -375,13 +397,15 @@ async def demo_wechat(request: Request, url: str) -> JSONResponse:
 
 @app.get("/demo/telegram/{channel}")
 async def demo_telegram(request: Request, channel: str, limit: int = 5) -> JSONResponse:
+    if not re.fullmatch(r"[A-Za-z0-9_]{3,64}", channel):
+        raise HTTPException(status_code=400, detail="invalid channel name")
     if not demo_allowed(client_ip(request)):
         raise HTTPException(status_code=429, detail="demo limit reached")
     limit = max(1, min(limit, 20))
     key = f"tg:{channel}:{limit}"
     data = cache_get(key)
     if data is None:
-        page = await fetch(f"https://t.me/s/{channel}", UA_DESKTOP)
+        page = await fetch(f"https://t.me/s/{channel}", UA_DESKTOP, TELEGRAM_HOSTS)
         data = parse_telegram(page, channel, limit)
         cache_set(key, data)
     return JSONResponse(data)
@@ -389,12 +413,11 @@ async def demo_telegram(request: Request, channel: str, limit: int = 5) -> JSONR
 
 @app.get("/v1/wechat")
 async def wechat(url: str) -> JSONResponse:
-    if "mp.weixin.qq.com" not in url:
-        raise HTTPException(status_code=400, detail="only mp.weixin.qq.com URLs")
+    require_host(url, WECHAT_HOSTS)
     key = "wx:" + url
     data = cache_get(key)
     if data is None:
-        page = await fetch(url, UA_WECHAT)
+        page = await fetch(url, UA_WECHAT, WECHAT_HOSTS)
         data = parse_wechat(page, url)
         cache_set(key, data)
     return JSONResponse(data)
@@ -402,11 +425,13 @@ async def wechat(url: str) -> JSONResponse:
 
 @app.get("/v1/telegram/{channel}")
 async def telegram(channel: str, limit: int = 20) -> JSONResponse:
+    if not re.fullmatch(r"[A-Za-z0-9_]{3,64}", channel):
+        raise HTTPException(status_code=400, detail="invalid channel name")
     limit = max(1, min(limit, 50))
     key = f"tg:{channel}:{limit}"
     data = cache_get(key)
     if data is None:
-        page = await fetch(f"https://t.me/s/{channel}", UA_DESKTOP)
+        page = await fetch(f"https://t.me/s/{channel}", UA_DESKTOP, TELEGRAM_HOSTS)
         data = parse_telegram(page, channel, limit)
         cache_set(key, data)
     return JSONResponse(data)
@@ -421,7 +446,7 @@ async def demo_news(request: Request, limit: int = 10) -> JSONResponse:
     key = f"news:{limit}"
     data = cache_get(key)
     if data is None:
-        page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP)
+        page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP, NEWS_HOSTS)
         data = parse_news(page, limit)
         cache_set(key, data)
     return JSONResponse(data)
@@ -433,7 +458,7 @@ async def news(limit: int = 20) -> JSONResponse:
     key = f"news:{limit}"
     data = cache_get(key)
     if data is None:
-        page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP)
+        page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP, NEWS_HOSTS)
         data = parse_news(page, limit)
         cache_set(key, data)
     return JSONResponse(data)
@@ -475,8 +500,12 @@ async def wechat_batch(request: Request) -> JSONResponse:
         raise HTTPException(status_code=400, detail="urls must be a list of 1-10 URLs")
 
     async def one(u: str) -> dict[str, Any]:
-        if not isinstance(u, str) or "mp.weixin.qq.com" not in u:
-            return {"url": str(u), "error": "only mp.weixin.qq.com URLs"}
+        if not isinstance(u, str):
+            return {"url": str(u), "error": "invalid URL"}
+        try:
+            require_host(u, WECHAT_HOSTS)
+        except HTTPException:
+            return {"url": u, "error": "only mp.weixin.qq.com URLs"}
         key = "wx:" + u
         data = cache_get(key)
         if data is None:
