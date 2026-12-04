@@ -581,6 +581,10 @@ def demo_allowed(ip: str) -> bool:
 async def index() -> str:
     return f"""<!doctype html><html><head><meta charset="utf-8">
 <title>ChinaWire — Chinese web content API for agents</title>
+<meta property="og:title" content="ChinaWire - Chinese web content API for agents">
+<meta property="og:description" content="WeChat articles to Markdown, Baidu and Douyin hot search, Telegram channels, Chinese crypto headlines. Pay per call in USDC on Base via x402 or a manual checkout.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="{BASE_URL}/">
 <style>body{{font-family:ui-sans-serif,system-ui;max-width:760px;margin:40px auto;padding:0 16px;line-height:1.6;color:#111}}code,pre{{background:#f3f4f6;padding:2px 4px;border-radius:4px}}pre{{padding:12px;overflow:auto}}h1{{margin-bottom:0}}</style>
 </head><body>
 <h1>ChinaWire</h1>
