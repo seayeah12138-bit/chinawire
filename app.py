@@ -384,6 +384,8 @@ TRIALS: dict[str, bool] = {}
 
 
 def trial_allowed(request: Request) -> bool:
+    if request.query_params.get("trial") != "1":
+        return False
     path = request.url.path
     paid_get = path in ("/v1/wechat", "/v1/news", "/v1/trending/baidu") or path.startswith("/v1/telegram/")
     if not paid_get:
@@ -493,6 +495,46 @@ async def demo_telegram(request: Request, channel: str, limit: int = 5) -> JSONR
     return JSONResponse(data)
 
 
+PREVIEW_HITS: dict[str, list[float]] = {}
+PREVIEW_LIMIT = 20
+PREVIEW_WINDOW = 3600
+
+
+def preview_allowed(ip: str) -> bool:
+    now = time.time()
+    hits = [t for t in PREVIEW_HITS.get(ip, []) if now - t < PREVIEW_WINDOW]
+    if len(hits) >= PREVIEW_LIMIT:
+        PREVIEW_HITS[ip] = hits
+        return False
+    hits.append(now)
+    PREVIEW_HITS[ip] = hits
+    return True
+
+
+@app.get("/preview/wechat")
+async def preview_wechat(request: Request, url: str) -> JSONResponse:
+    require_host(url, WECHAT_HOSTS)
+    if not preview_allowed(client_ip(request)):
+        raise HTTPException(status_code=429, detail="preview limit reached")
+    key = "wx:" + url
+    data = cache_get(key)
+    if data is None:
+        page = await fetch(url, UA_WECHAT, WECHAT_HOSTS)
+        data = parse_wechat(page, url)
+        cache_set(key, data)
+    markdown = data["markdown"]
+    return JSONResponse({
+        "url": data["url"],
+        "title": data["title"],
+        "account": data["account"],
+        "published_at": data["published_at"],
+        "chars": data["chars"],
+        "excerpt": markdown[:300],
+        "full_endpoint": f"{BASE_URL}/v1/wechat?url={quote(url, safe='')}",
+        "full_price": "$0.005",
+    })
+
+
 @app.get("/v1/wechat")
 async def wechat(url: str) -> JSONResponse:
     require_host(url, WECHAT_HOSTS)
@@ -569,7 +611,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/preview/wechat", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -634,9 +676,10 @@ ChinaWire is a pay-per-call API for Chinese web content, built for AI agents.
 
 ## Endpoints
 
+- GET __BASE__/preview/wechat?url=<mp.weixin.qq.com article> - free - title, account, published_at and a 300-char excerpt
 - GET __BASE__/v1/wechat?url=<mp.weixin.qq.com article> - $0.005 - title, account, published_at, markdown, images
 
-Every paid GET endpoint gives the **first call per IP per day for free** (response header `x-china-wire-trial: 1`); later calls return HTTP 402.
+Add `?trial=1` to any paid GET endpoint for the **first call per IP per day for free** (response header `x-china-wire-trial: 1`); without it, calls return HTTP 402.
 - POST __BASE__/v1/wechat/batch - $0.01 - JSON body {"urls": [...]} up to 10 articles
 - GET __BASE__/v1/telegram/<channel>?limit=20 - $0.003 - recent posts from a public Telegram channel preview
 - GET __BASE__/v1/news?limit=20 - $0.002 - ChainCatcher Chinese crypto news headlines
