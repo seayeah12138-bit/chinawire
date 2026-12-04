@@ -694,7 +694,7 @@ async def health() -> dict[str, bool]:
     return {"ok": True}
 
 
-@app.get("/demo/wechat")
+@app.get("/demo/wechat", include_in_schema=False)
 async def demo_wechat(request: Request, url: str) -> JSONResponse:
     if not demo_allowed(client_ip(request)):
         raise HTTPException(status_code=429, detail="demo limit reached")
@@ -708,7 +708,7 @@ async def demo_wechat(request: Request, url: str) -> JSONResponse:
     return JSONResponse(data)
 
 
-@app.get("/demo/telegram/{channel}")
+@app.get("/demo/telegram/{channel}", include_in_schema=False)
 async def demo_telegram(request: Request, channel: str, limit: int = 5) -> JSONResponse:
     if not re.fullmatch(r"[A-Za-z0-9_]{3,64}", channel):
         raise HTTPException(status_code=400, detail="invalid channel name")
@@ -791,7 +791,7 @@ async def telegram(channel: str, limit: int = 20) -> JSONResponse:
 
 
 
-@app.get("/demo/news")
+@app.get("/demo/news", include_in_schema=False)
 async def demo_news(request: Request, limit: int = 10) -> JSONResponse:
     if not demo_allowed(client_ip(request)):
         raise HTTPException(status_code=429, detail="demo limit reached")
@@ -871,7 +871,7 @@ catch(err){st.textContent='请求失败：'+err;}});
 
 
 
-@app.get("/demo/trending/baidu")
+@app.get("/demo/trending/baidu", include_in_schema=False)
 async def demo_baidu(request: Request, limit: int = 10) -> JSONResponse:
     if not demo_allowed(client_ip(request)):
         raise HTTPException(status_code=429, detail="demo limit reached")
@@ -1079,7 +1079,7 @@ async def buy_batch_claim(request: Request) -> JSONResponse:
 
 
 
-@app.get("/demo/trending/douyin")
+@app.get("/demo/trending/douyin", include_in_schema=False)
 async def demo_douyin(request: Request, limit: int = 10) -> JSONResponse:
     if not demo_allowed(client_ip(request)):
         raise HTTPException(status_code=429, detail="demo limit reached")
@@ -1117,7 +1117,7 @@ async def _trend_bundle(limit: int) -> dict[str, Any]:
     }
 
 
-@app.get("/demo/trending/all")
+@app.get("/demo/trending/all", include_in_schema=False)
 async def demo_trend_all(request: Request, limit: int = 10) -> JSONResponse:
     if not demo_allowed(client_ip(request)):
         raise HTTPException(status_code=429, detail="demo limit reached")
@@ -1212,7 +1212,7 @@ footer{{margin-top:32px;color:#666;font-size:14px}}</style></head>
 
 
 
-@app.get("/demo/news/en")
+@app.get("/demo/news/en", include_in_schema=False)
 async def demo_news_en(request: Request, limit: int = 5) -> JSONResponse:
     if not demo_allowed(client_ip(request)):
         raise HTTPException(status_code=429, detail="demo limit reached")
