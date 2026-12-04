@@ -35,6 +35,7 @@ UA_DESKTOP = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
+UA_MOBILE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 UA_WECHAT = (
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
     "(KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.40"
@@ -185,6 +186,7 @@ WECHAT_HOSTS = {"mp.weixin.qq.com"}
 TELEGRAM_HOSTS = {"t.me"}
 NEWS_HOSTS = {"www.chaincatcher.com"}
 BAIDU_HOSTS = {"top.baidu.com"}
+DOUYIN_HOSTS = {"www.iesdouyin.com"}
 
 
 def require_host(url: str, allowed: set[str]) -> None:
@@ -245,6 +247,22 @@ def parse_baidu(page: str, limit: int) -> dict[str, Any]:
             "url": "https://www.baidu.com/s?wd=" + quote(word),
         })
     return {"source": "baidu", "count": len(items), "items": items}
+
+
+
+def parse_douyin(page: str, limit: int) -> dict[str, Any]:
+    d = json.loads(page)
+    words = d.get("word_list") or []
+    items: list[dict[str, Any]] = []
+    for i, item in enumerate(words[:limit]):
+        items.append({
+            "rank": i + 1,
+            "word": item.get("word"),
+            "hot": item.get("hot_value"),
+            "label": item.get("label"),
+            "url": "https://www.douyin.com/search/" + quote(item.get("word") or ""),
+        })
+    return {"source": "douyin", "active_time": d.get("active_time"), "count": len(items), "items": items}
 
 # ---------------------------------------------------------------------------
 # x402 payment middleware
@@ -343,6 +361,29 @@ ROUTES = {
                         "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
                     },
                     "output": {"type": "json", "example": {"source": "baidu", "count": 20, "items": [{"rank": 1, "word": "…", "hot": 7904159}]}},
+                }
+            }
+        },
+    },
+    "GET /v1/trending/douyin": {
+        "accepts": {
+            "scheme": "exact",
+            "payTo": PAY_TO,
+            "price": "$0.002",
+            "network": "eip155:8453",
+        },
+        "description": "Live Douyin (TikTok China) hot-search ranking: rank, keyword, hot value and label.",
+        "service_name": "ChinaWire",
+        "tags": ["china", "trending", "douyin", "hot-search"],
+        "extensions": {
+            "bazaar": {
+                "info": {
+                    "input": {
+                        "type": "http",
+                        "method": "GET",
+                        "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
+                    },
+                    "output": {"type": "json", "example": {"source": "douyin", "count": 20, "items": [{"rank": 1, "word": "…", "hot": 11333831}]}},
                 }
             }
         },
@@ -690,7 +731,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/preview/wechat", "/buy", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/trending/baidu", "/demo/trending/douyin", "/preview/wechat", "/buy", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -928,6 +969,33 @@ async def buy_batch_claim(request: Request) -> JSONResponse:
     return JSONResponse({"price": "$0.01", "results": results})
 
 
+
+@app.get("/demo/trending/douyin")
+async def demo_douyin(request: Request, limit: int = 10) -> JSONResponse:
+    if not demo_allowed(client_ip(request)):
+        raise HTTPException(status_code=429, detail="demo limit reached")
+    limit = max(1, min(limit, 50))
+    key = f"douyin:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch("https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/", UA_MOBILE, DOUYIN_HOSTS)
+        data = parse_douyin(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
+@app.get("/v1/trending/douyin")
+async def douyin(limit: int = 20) -> JSONResponse:
+    limit = max(1, min(limit, 50))
+    key = f"douyin:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch("https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/", UA_MOBILE, DOUYIN_HOSTS)
+        data = parse_douyin(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
 @app.get("/llms.txt", response_class=HTMLResponse)
 async def llms() -> str:
     text = """# ChinaWire
@@ -945,6 +1013,7 @@ Free trial: `GET /trial/nonce`, sign the returned message with your wallet (EIP-
 - GET __BASE__/v1/telegram/<channel>?limit=20 - $0.003 - recent posts from a public Telegram channel preview
 - GET __BASE__/v1/news?limit=20 - $0.002 - ChainCatcher Chinese crypto news headlines
 - GET __BASE__/v1/trending/baidu?limit=20 - $0.002 - Baidu hot-search ranking (Chinese trending topics)
+- GET __BASE__/v1/trending/douyin?limit=20 - $0.002 - Douyin hot-search ranking
 - GET __BASE__/demo/wechat?url=... and /demo/telegram/<channel> - free, 10 req/hour/IP
 - GET __BASE__/health - free
 
