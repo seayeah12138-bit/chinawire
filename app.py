@@ -5,6 +5,7 @@ Serves machine-readable content for AI agents, paid per call in USDC on Base via
 from __future__ import annotations
 
 import asyncio
+import uuid
 import html
 import json
 import os
@@ -15,6 +16,8 @@ from typing import Any
 
 import httpx
 from bs4 import BeautifulSoup
+from eth_account import Account as EthAccount
+from eth_account.messages import encode_defunct
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from x402 import x402ResourceServer
@@ -380,7 +383,69 @@ app = FastAPI(
 )
 
 
-TRIALS: dict[str, bool] = {}
+TRIAL_WALLETS_FILE = os.environ.get("TRIAL_WALLETS_FILE", "/opt/zhuanqian/chinawire/trial_wallets.json")
+
+
+def _load_wallets() -> set[str]:
+    try:
+        with open(TRIAL_WALLETS_FILE, encoding="utf-8") as fh:
+            return set(json.load(fh))
+    except Exception:
+        return set()
+
+
+TRIAL_WALLETS = _load_wallets()
+TRIAL_NONCES: dict[str, float] = {}
+
+
+def _save_wallets() -> None:
+    try:
+        with open(TRIAL_WALLETS_FILE, "w", encoding="utf-8") as fh:
+            json.dump(sorted(TRIAL_WALLETS), fh)
+    except Exception:
+        pass
+
+
+def trial_allowed(request: Request) -> bool:
+    if request.query_params.get("trial") != "1":
+        return False
+    wallet = (request.headers.get("x-trial-wallet") or "").strip().lower()
+    signature = (request.headers.get("x-trial-signature") or "").strip()
+    nonce = (request.headers.get("x-trial-nonce") or "").strip()
+    if not wallet or not signature or not nonce:
+        return False
+    expires = TRIAL_NONCES.pop(nonce, None)
+    if expires is None or expires < time.time():
+        return False
+    try:
+        recovered = EthAccount.recover_message(
+            encode_defunct(text=f"ChinaWire trial {nonce}"), signature=signature
+        )
+    except Exception:
+        return False
+    if recovered.lower() != wallet:
+        return False
+    if wallet in TRIAL_WALLETS:
+        return False
+    TRIAL_WALLETS.add(wallet)
+    _save_wallets()
+    return True
+
+
+@app.get("/trial/nonce")
+async def trial_nonce() -> JSONResponse:
+    nonce = uuid.uuid4().hex
+    if len(TRIAL_NONCES) > 5000:
+        TRIAL_NONCES.clear()
+    TRIAL_NONCES[nonce] = time.time() + 600
+    return JSONResponse({
+        "nonce": nonce,
+        "message": f"ChinaWire trial {nonce}",
+        "expires_in": 600,
+        "headers": ["x-trial-wallet", "x-trial-signature", "x-trial-nonce"],
+    })
+
+
 RATE_HITS: dict[str, list[float]] = {}
 RATE_LIMIT = 120
 RATE_WINDOW = 60
@@ -399,33 +464,26 @@ def rate_ok(ip: str) -> bool:
     return True
 
 
-def trial_allowed(request: Request) -> bool:
-    if request.query_params.get("trial") != "1":
-        return False
-    path = request.url.path
-    paid_get = path in ("/v1/wechat", "/v1/news", "/v1/trending/baidu") or path.startswith("/v1/telegram/")
-    if not paid_get:
-        return False
-    if path == "/v1/wechat" and not request.query_params.get("url"):
-        return False
-    if len(TRIALS) > 20000:
-        TRIALS.clear()
-    key = f"{time.strftime('%Y%m%d')}:{client_ip(request)}:{path}"
-    if key in TRIALS:
-        return False
-    TRIALS[key] = True
-    return True
-
-
 @app.middleware("http")
 async def x402_mw(request: Request, call_next):
     if request.url.path != "/health" and not rate_ok(client_ip(request)):
         return JSONResponse({"error": "rate limit exceeded"}, status_code=429)
-    if request.method.upper() == "GET" and not request.headers.get("payment-signature"):
+    paid_get = request.url.path in ("/v1/wechat", "/v1/news", "/v1/trending/baidu") or request.url.path.startswith("/v1/telegram/")
+    if request.method.upper() == "GET" and paid_get and not request.headers.get("payment-signature"):
         if trial_allowed(request):
             response = await call_next(request)
             response.headers["x-china-wire-trial"] = "1"
             return response
+        if request.query_params.get("trial") == "1":
+            return JSONResponse(
+                {
+                    "error": "trial requires a wallet signature",
+                    "nonce_endpoint": "/trial/nonce",
+                    "headers": ["x-trial-wallet", "x-trial-signature", "x-trial-nonce"],
+                    "message": "GET /trial/nonce, sign its message with your wallet (EIP-191 personal_sign), then retry with the three headers",
+                },
+                status_code=401,
+            )
     return await payment_middleware(ROUTES, server)(request, call_next)
 
 
@@ -882,7 +940,7 @@ ChinaWire is a pay-per-call API for Chinese web content, built for AI agents.
 - GET __BASE__/preview/wechat?url=<mp.weixin.qq.com article> - free - title, account, published_at and a 300-char excerpt
 - GET __BASE__/v1/wechat?url=<mp.weixin.qq.com article> - $0.005 - title, account, published_at, markdown, images
 
-Add `?trial=1` to any paid GET endpoint for the **first call per IP per day for free** (response header `x-china-wire-trial: 1`); without it, calls return HTTP 402.
+Free trial: `GET /trial/nonce`, sign the returned message with your wallet (EIP-191), then call a paid GET endpoint with `?trial=1` plus `x-trial-wallet`, `x-trial-signature`, `x-trial-nonce` for one free call per wallet.
 - POST __BASE__/v1/wechat/batch - $0.01 - JSON body {"urls": [...]} up to 10 articles
 - GET __BASE__/v1/telegram/<channel>?limit=20 - $0.003 - recent posts from a public Telegram channel preview
 - GET __BASE__/v1/news?limit=20 - $0.002 - ChainCatcher Chinese crypto news headlines
