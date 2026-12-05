@@ -901,7 +901,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/blog/chinese-sources-equity-research", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -1366,6 +1366,36 @@ table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;
 <h2>Check the schema first, free</h2>
 <p><a href="/preview/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">Preview a WeChat article</a> (300-char excerpt, title, account, publish time) or <a href="/demo/trending/baidu?limit=5">see a Baidu sample</a>. For a one-off research question, send one URL and I will run it free.</p>
 <p><a href="/trial">Wallet-signed trial</a> - one free call per wallet, no signup.</p>
+</body></html>"""
+
+
+@app.get("/blog/chinese-sources-equity-research", response_class=HTMLResponse)
+async def blog_equity() -> str:
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Adding Chinese-language sources to equity research without a data vendor</title>
+<meta name="description" content="How to cite WeChat coverage, Baidu retail attention and Chinese crypto headlines in an equity research note, using a pay-per-call API instead of an enterprise data vendor.">
+<style>body{{font-family:system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 16px;line-height:1.65}}
+code,pre{{background:#f5f5f5;border-radius:6px}}code{{padding:2px 5px}}pre{{padding:14px;white-space:pre-wrap;word-break:break-word}}</style></head>
+<body><h1>Adding Chinese-language sources to equity research (without a data vendor)</h1>
+<p>If your report covers a China-exposed company, the missing piece is usually the Chinese-language web: WeChat public-account coverage, Baidu attention, local retail sentiment. Most data vendors charge enterprise prices for it; most scrapers break every few weeks.</p>
+<p>ChinaWire turns those sources into JSON and Markdown, with fields you can cite.</p>
+<h2>1. Is the company in front of Chinese retail attention?</h2>
+<p><code>GET {BASE_URL}/v1/trending/baidu?limit=50</code> returns the Baidu hot-search board: rank, keyword, hot score. Filter it for the company or product name. If it is not there, that is also a signal - no retail attention today.</p>
+<h2>2. WeChat coverage, as Markdown you can quote</h2>
+<p><code>GET {BASE_URL}/v1/wechat?url=&lt;article&gt;</code> returns title, account, published_at (ISO), markdown body, and image URLs. Every response can be cited with the fetch timestamp returned by the request.</p>
+<p>If you have a list of URLs, <code>POST {BASE_URL}/buy/batch</code> takes up to 10 in one call for a flat 0.01 USDC and returns one JSON row per URL, including an error row with a reason if an article was deleted or restricted.</p>
+<h2>3. Crypto-exposed names</h2>
+<p><code>GET {BASE_URL}/v1/news/en?limit=20</code> returns ChainCatcher Chinese crypto headlines with English translations.</p>
+<h2>4. Payment without an account</h2>
+<p>Paid endpoints answer HTTP 402 with an x402 USDC challenge on Base. If you do not run an x402 client, send 0.005 USDC on Base to <code>{PAY_TO}</code> and paste the transaction hash at <a href="/buy">/buy</a>; the server checks the Base receipt, the USDC Transfer log, the recipient, the amount, and blocks replay.</p>
+<h2>5. Check the schema before paying</h2>
+<ul>
+<li><a href="/preview/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">Free preview</a> (300-char excerpt, title, account, publish time)</li>
+<li><a href="/demo/trending/baidu?limit=5">Baidu sample</a></li>
+<li><a href="/for-analysts">Analyst page</a> and <a href="/openapi.json">OpenAPI</a></li>
+</ul>
+<p>If you have one research question that needs a Chinese source, send the URL and I will run it free so you can judge the output before wiring anything.</p>
 </body></html>"""
 
 
