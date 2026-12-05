@@ -188,6 +188,7 @@ NEWS_HOSTS = {"www.chaincatcher.com"}
 BAIDU_HOSTS = {"top.baidu.com"}
 DOUYIN_HOSTS = {"www.iesdouyin.com"}
 TRANSLATE_HOSTS = {"translate.googleapis.com"}
+BILIBILI_HOSTS = {"api.bilibili.com"}
 
 
 def require_host(url: str, allowed: set[str]) -> None:
@@ -282,6 +283,24 @@ async def translate_text(text: str) -> str:
     if len(TRANS_CACHE) > 5000:
         TRANS_CACHE.clear()
     return out
+
+
+
+def parse_bilibili(page: str, limit: int) -> dict[str, Any]:
+    d = json.loads(page)
+    videos = (d.get("data") or {}).get("list") or []
+    items: list[dict[str, Any]] = []
+    for i, v in enumerate(videos[:limit]):
+        items.append({
+            "rank": i + 1,
+            "title": v.get("title"),
+            "author": (v.get("owner") or {}).get("name"),
+            "views": (v.get("stat") or {}).get("view"),
+            "likes": (v.get("stat") or {}).get("like"),
+            "url": v.get("short_link_v2") or ("https://www.bilibili.com/video/" + (v.get("bvid") or "")),
+            "cover": v.get("pic"),
+        })
+    return {"source": "bilibili", "count": len(items), "items": items}
 
 # ---------------------------------------------------------------------------
 # x402 payment middleware
@@ -426,6 +445,29 @@ ROUTES = {
                         "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
                     },
                     "output": {"type": "json", "example": {"baidu": {"count": 20}, "douyin": {"count": 20}, "news": {"count": 20}}},
+                }
+            }
+        },
+    },
+    "GET /v1/trending/bilibili": {
+        "accepts": {
+            "scheme": "exact",
+            "payTo": PAY_TO,
+            "price": "$0.002",
+            "network": "eip155:8453",
+        },
+        "description": "Bilibili trending video ranking: rank, title, author, views, likes, URL.",
+        "service_name": "ChinaWire",
+        "tags": ["china", "trending", "bilibili", "video"],
+        "extensions": {
+            "bazaar": {
+                "info": {
+                    "input": {
+                        "type": "http",
+                        "method": "GET",
+                        "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
+                    },
+                    "output": {"type": "json", "example": {"source": "bilibili", "count": 20, "items": [{"rank": 1, "title": "…", "views": 123456}]}},
                 }
             }
         },
@@ -840,7 +882,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -1250,6 +1292,33 @@ async def indexnow_key() -> str:
     return INDEXNOW_KEY
 
 
+
+@app.get("/demo/trending/bilibili", include_in_schema=False)
+async def demo_bilibili(request: Request, limit: int = 10) -> JSONResponse:
+    if not demo_allowed(client_ip(request)):
+        raise HTTPException(status_code=429, detail="demo limit reached")
+    limit = max(1, min(limit, 50))
+    key = f"bili:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch("https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all", UA_DESKTOP, BILIBILI_HOSTS)
+        data = parse_bilibili(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
+@app.get("/v1/trending/bilibili")
+async def bilibili(limit: int = 20) -> JSONResponse:
+    limit = max(1, min(limit, 50))
+    key = f"bili:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch("https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all", UA_DESKTOP, BILIBILI_HOSTS)
+        data = parse_bilibili(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
 @app.get("/llms.txt", response_class=HTMLResponse)
 async def llms() -> str:
     text = """# ChinaWire
@@ -1270,6 +1339,7 @@ Free trial: `GET /trial/nonce`, sign the returned message with your wallet (EIP-
 - GET __BASE__/v1/trending/baidu?limit=20 - $0.002 - Baidu hot-search ranking (Chinese trending topics)
 - GET __BASE__/v1/trending/douyin?limit=20 - $0.002 - Douyin hot-search ranking
 - GET __BASE__/v1/trending/all?limit=20 - $0.005 - Baidu + Douyin hot search and crypto headlines in one call
+- GET __BASE__/v1/trending/bilibili?limit=20 - $0.002 - Bilibili trending videos
 - GET __BASE__/demo/wechat?url=... and /demo/telegram/<channel> - free, 10 req/hour/IP
 - GET __BASE__/health - free
 
