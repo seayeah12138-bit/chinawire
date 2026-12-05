@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 import html
+import html as html_lib
 import json
 import os
 import re
@@ -1835,10 +1836,120 @@ table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;
 <tr><td>One custom brief, delivered within 24h</td><td><b>50 USDC</b> on Base</td></tr>
 <tr><td>Rush (within 4h)</td><td>80 USDC</td></tr></table>
 <p>Pay to <code>{PAY_TO}</code> on Base, then send the transaction hash and your topic to <b>zhuanqian.hunter@tutamail.com</b>. You get the brief as Markdown plus a hosted link.</p>
+<h2>Order now</h2>
+<form id="brief-form">
+<input id="topic" placeholder="Topic, e.g. 特斯拉 or NIO or a product name" style="width:100%;padding:10px;box-sizing:border-box;margin-bottom:8px">
+<input id="tx" placeholder="Base transaction hash (0x...)" style="width:100%;padding:10px;box-sizing:border-box;margin-bottom:8px">
+<button type="submit" style="padding:10px 18px;cursor:pointer">Generate my brief</button>
+</form>
+<p id="status"></p><div id="result"></div>
+<script>
+document.getElementById('brief-form').addEventListener('submit', async function(e){{
+  e.preventDefault();
+  var st=document.getElementById('status'), out=document.getElementById('result');
+  st.textContent='checking payment...'; out.innerHTML='';
+  try{{
+    var r=await fetch('/briefs/order',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{topic:document.getElementById('topic').value,tx_hash:document.getElementById('tx').value}})}});
+    var j=await r.json();
+    if(!r.ok){{ st.textContent='failed: '+(j.detail||r.status); return; }}
+    st.textContent='paid and generated.';
+    out.innerHTML='<p><a href="'+j.url+'">Open your brief</a></p><pre>'+j.markdown.replace(/</g,'&lt;')+'</pre>';
+  }}catch(err){{ st.textContent='request failed: '+err; }}
+}});
+</script>
 <p>Not sure it fits? Send one topic first and I will run a <a href="/preview/wechat">free preview</a>-level sample so you can judge the format before paying.</p>
 <h2>Why this exists</h2>
 <p>Most equity/research workflows cite English sources only. Chinese retail attention and WeChat coverage often move first, but are hard to collect and hard to date. This is the smallest paid unit of that data work.</p>
 </body></html>"""
+
+
+BRIEFS_FILE = os.environ.get("BRIEFS_FILE", "/opt/zhuanqian/chinawire/briefs.json")
+BRIEFS: dict[str, dict[str, Any]] = {}
+
+
+def _load_briefs() -> dict[str, dict[str, Any]]:
+    try:
+        with open(BRIEFS_FILE, encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def _save_briefs() -> None:
+    try:
+        with open(BRIEFS_FILE, "w", encoding="utf-8") as fh:
+            json.dump(BRIEFS, fh, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+BRIEFS = _load_briefs()
+
+
+async def _make_brief(topic: str) -> str:
+    data = await _trend_bundle(50)
+    try:
+        page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP, NEWS_HOSTS)
+        data["news"] = parse_news(page, 50)
+        cache_set("news:50", data["news"])
+    except Exception:
+        pass
+    boards = [("baidu", "Baidu hot search", "word"), ("douyin", "Douyin hot search", "word"),
+              ("weibo", "Weibo hot search", "word"), ("toutiao", "Toutiao hot board", "title"),
+              ("bilibili", "Bilibili trending", "title"), ("news", "ChainCatcher headlines", "title")]
+    rows = []
+    for key, label, field in boards:
+        for it in (data.get(key) or {}).get("items", []):
+            text = it.get(field) or ""
+            if topic.lower() in text.lower():
+                rows.append((label, it.get("rank", ""), text, it.get("hot", ""), it.get("url", "")))
+    stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
+    lines = [f"# China signal brief: {topic}", "", f"generated: {stamp}", "",
+             "| board | rank | item | hot | link |", "|---|---|---|---|---|"]
+    if rows:
+        for r in rows:
+            lines.append("| " + " | ".join(str(x).replace("|", "/") for x in r) + " |")
+    else:
+        lines.append("| - | - | no hit in the Chinese top 50 right now (also a signal) | - | - |")
+    lines += ["", "Sources: Baidu/Weibo/Douyin/Toutiao/Bilibili hot boards + ChainCatcher. Each row was read at the generation time above."]
+    return "\n".join(lines)
+
+
+@app.post("/briefs/order")
+async def briefs_order(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="invalid JSON")
+    topic = (body.get("topic") or "").strip()
+    tx_hash = (body.get("tx_hash") or "").strip()
+    if not topic or len(topic) > 80:
+        raise HTTPException(status_code=400, detail="topic must be 1-80 characters")
+    try:
+        ok, detail = await verify_usdc(tx_hash, 50000000)  # 50 USDC
+    except Exception:
+        raise HTTPException(status_code=502, detail="could not reach the Base RPC")
+    if not ok:
+        raise HTTPException(status_code=400, detail=detail)
+    USED_TX.add(tx_hash.lower())
+    save_used_tx()
+    markdown = await _make_brief(topic)
+    brief_id = uuid.uuid4().hex[:12]
+    BRIEFS[brief_id] = {"topic": topic, "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "markdown": markdown}
+    _save_briefs()
+    return JSONResponse({"id": brief_id, "url": f"{BASE_URL}/briefs/{brief_id}", "markdown": markdown})
+
+
+@app.get("/briefs/{brief_id}", response_class=HTMLResponse)
+async def brief_view(brief_id: str) -> str:
+    brief = BRIEFS.get(brief_id)
+    if not brief:
+        raise HTTPException(status_code=404, detail="brief not found")
+    body = html_lib.escape(brief["markdown"])
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>China signal brief: {html_lib.escape(brief['topic'])}</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:900px;margin:40px auto;padding:0 16px;line-height:1.6}}pre{{background:#f7f7f7;padding:16px;white-space:pre-wrap;word-break:break-word;border-radius:8px}}</style>
+</head><body><h1>China signal brief: {html_lib.escape(brief['topic'])}</h1><p>generated {brief['created']}</p><pre>{body}</pre></body></html>"""
 
 
 @app.get("/llms.txt", response_class=HTMLResponse)
