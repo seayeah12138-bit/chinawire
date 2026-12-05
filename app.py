@@ -1894,24 +1894,29 @@ async def _make_brief(topic: str) -> str:
         cache_set("news:50", data["news"])
     except Exception:
         pass
+    checked = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
     boards = [("baidu", "Baidu hot search", "word"), ("douyin", "Douyin hot search", "word"),
               ("weibo", "Weibo hot search", "word"), ("toutiao", "Toutiao hot board", "title"),
               ("bilibili", "Bilibili trending", "title"), ("news", "ChainCatcher headlines", "title")]
-    rows = []
+    lines = [f"# China signal brief: {topic}", "", f"generated: {checked}", "",
+             "| board | checked at | rank | item | hot | link |", "|---|---|---|---|---|---|"]
+    hit_count = 0
     for key, label, field in boards:
-        for it in (data.get(key) or {}).get("items", []):
+        items = (data.get(key) or {}).get("items", [])
+        hits = []
+        for it in items:
             text = it.get(field) or ""
             if topic.lower() in text.lower():
-                rows.append((label, it.get("rank", ""), text, it.get("hot", ""), it.get("url", "")))
-    stamp = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
-    lines = [f"# China signal brief: {topic}", "", f"generated: {stamp}", "",
-             "| board | rank | item | hot | link |", "|---|---|---|---|---|"]
-    if rows:
-        for r in rows:
-            lines.append("| " + " | ".join(str(x).replace("|", "/") for x in r) + " |")
-    else:
-        lines.append("| - | - | no hit in the Chinese top 50 right now (also a signal) | - | - |")
-    lines += ["", "Sources: Baidu/Weibo/Douyin/Toutiao/Bilibili hot boards + ChainCatcher. Each row was read at the generation time above."]
+                hits.append(it)
+        if hits:
+            hit_count += len(hits)
+            for it in hits:
+                lines.append(f"| {label} | {checked} | {it.get('rank','')} | {str(it.get(field,'')).replace('|','/')} | {it.get('hot','')} | {it.get('url','')} |")
+        else:
+            lines.append(f"| {label} | {checked} | - | no hit in the current top 50 | - | - |")
+    lines += ["", f"checked {len(boards)} sources at {checked}; {hit_count} hits for this topic.",
+              "A 'no hit' row means the term was absent from that board's current top 50, not that the platform was unchecked.",
+              "Sources: Baidu/Weibo/Douyin/Toutiao/Bilibili hot boards + ChainCatcher."]
     return "\n".join(lines)
 
 
