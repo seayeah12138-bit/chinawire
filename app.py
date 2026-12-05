@@ -763,6 +763,24 @@ def _custom_openapi():
                     "protocols": ["x402"],
                     "price": {"mode": "fixed", "currency": "USD", "amount": amount},
                 }
+                responses = op.setdefault("responses", {})
+                responses["402"] = {
+                    "description": "Payment Required: x402 v2 challenge in the PAYMENT-REQUIRED header",
+                    "headers": {
+                        "PAYMENT-REQUIRED": {
+                            "description": "base64-encoded x402 v2 payment challenge",
+                            "schema": {"type": "string"},
+                        }
+                    },
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {"error": {"type": "string"}},
+                            }
+                        }
+                    },
+                }
     schema["x-discovery"] = {"ownershipProofs": [PAY_TO]}
     app.openapi_schema = schema
     return schema
