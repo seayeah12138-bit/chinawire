@@ -333,12 +333,17 @@ def parse_toutiao(page: str, limit: int) -> dict[str, Any]:
             hot = int(hot) if hot is not None else None
         except Exception:
             hot = None
+        raw_url = row.get("Url") or ""
+        url = raw_url
+        m = re.search(r"[?&]topic_id=(\d+)", raw_url)
+        if m:
+            url = "https://www.toutiao.com/trending/" + m.group(1) + "/"
         items.append({
             "rank": i + 1,
             "title": row.get("Title"),
             "hot": hot,
             "label": row.get("Label"),
-            "url": row.get("Url"),
+            "url": url,
         })
     return {"source": "toutiao", "count": len(items), "items": items}
 
@@ -473,7 +478,7 @@ ROUTES = {
             "price": "$0.005",
             "network": "eip155:8453",
         },
-        "description": "One-call China pulse: Baidu hot search, Douyin hot search and ChainCatcher crypto headlines in a single JSON response.",
+        "description": "One-call China pulse: Baidu, Douyin, Bilibili and Toutiao trending plus ChainCatcher crypto headlines in a single JSON response.",
         "service_name": "ChinaWire",
         "tags": ["china", "trending", "bundle", "hot-search"],
         "extensions": {
@@ -1216,9 +1221,13 @@ async def _trend_bundle(limit: int) -> dict[str, Any]:
     baidu_page = await fetch("https://top.baidu.com/board?tab=realtime", UA_DESKTOP, BAIDU_HOSTS)
     douyin_page = await fetch("https://www.iesdouyin.com/web/api/v2/hotsearch/billboard/word/", UA_MOBILE, DOUYIN_HOSTS)
     news_page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP, NEWS_HOSTS)
+    bili_page = await fetch("https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all", UA_DESKTOP, BILIBILI_HOSTS)
+    toutiao_page = await fetch("https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc", UA_DESKTOP, TOUTIAO_HOSTS)
     return {
         "baidu": parse_baidu(baidu_page, limit),
         "douyin": parse_douyin(douyin_page, limit),
+        "bilibili": parse_bilibili(bili_page, limit),
+        "toutiao": parse_toutiao(toutiao_page, limit),
         "news": parse_news(news_page, limit),
     }
 
@@ -1297,6 +1306,8 @@ async def china_pulse() -> str:
 
     baidu = rows(data["baidu"]["items"], "word")
     douyin = rows(data["douyin"]["items"], "word")
+    bili = rows(data["bilibili"]["items"], "title")
+    tt = rows(data["toutiao"]["items"], "title")
     news = rows(data["news"]["items"], "title")
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1311,6 +1322,8 @@ footer{{margin-top:32px;color:#666;font-size:14px}}</style></head>
 <div class="cols">
 <div class="col"><h2>Baidu hot search</h2><ol>{baidu}</ol></div>
 <div class="col"><h2>Douyin hot search</h2><ol>{douyin}</ol></div>
+<div class="col"><h2>Bilibili trending</h2><ol>{bili}</ol></div>
+<div class="col"><h2>Toutiao hot board</h2><ol>{tt}</ol></div>
 <div class="col"><h2>Chinese crypto headlines</h2><ol>{news}</ol></div>
 </div>
 <footer>Updated {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())} · <a href="/v1/trending/all?limit=20">JSON via API</a> · <a href="/openapi.json">OpenAPI</a></footer>
