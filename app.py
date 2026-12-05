@@ -1003,7 +1003,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/blog", "/blog/chinese-sources-equity-research", "/blog/chinese-web-trends-data", "/blog/zhongwen-resou-shuju", "/feed.xml", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/blog", "/blog/chinese-sources-equity-research", "/blog/chinese-web-trends-data", "/blog/zhongwen-resou-shuju", "/blog/sample-china-signal-brief", "/feed.xml", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -1480,6 +1480,7 @@ table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;
 <h2>Check the schema first, free</h2>
 <p><a href="/preview/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">Preview a WeChat article</a> (300-char excerpt, title, account, publish time) or <a href="/demo/trending/baidu?limit=5">see a Baidu sample</a>. For a one-off research question, send one URL and I will run it free.</p>
 <p><a href="/trial">Wallet-signed trial</a> - one free call per wallet, no signup.</p>
+<p><a href="/blog/sample-china-signal-brief">See a worked example: Chinese retail attention on Tesla FSD and Nvidia</a>.</p>
 </body></html>"""
 
 
@@ -1527,6 +1528,7 @@ h1{{margin-bottom:0}}li{{margin:10px 0}}</style></head>
 <li><a href="/blog/chinese-sources-equity-research">Adding Chinese-language sources to equity research (without a data vendor)</a> - what to pull, which fields to cite, and how the payment works.</li>
 <li><a href="/blog/chinese-web-trends-data">Where to get Chinese trending data: Baidu, Douyin and Bilibili</a> - free daily snapshots vs. the live API.</li>
 <li><a href="/blog/zhongwen-resou-shuju">百度/抖音/B站热搜数据怎么拿（中文）</a> - 免费快照与付费实时 API。</li>
+<li><a href="/blog/sample-china-signal-brief">Sample brief: Chinese retail attention on Tesla FSD and Nvidia</a> - a worked research note.</li>
 </ul>
 <p><a href="/feed.xml">RSS</a> · <a href="/">ChinaWire</a> · <a href="/openapi.json">OpenAPI</a></p>
 </body></html>"""
@@ -1547,6 +1549,12 @@ async def feed() -> Response:
             "link": f"{base}/blog/chinese-web-trends-data",
             "date": "Thu, 05 Dec 2026 00:45:00 +0000",
             "desc": "Free daily snapshots and a pay-per-call API for Baidu, Douyin and Bilibili trending data.",
+        },
+        {
+            "title": "Sample brief: Chinese retail attention on Tesla FSD and Nvidia",
+            "link": f"{base}/blog/sample-china-signal-brief",
+            "date": "Thu, 05 Dec 2026 01:10:00 +0000",
+            "desc": "A worked research note built from Baidu, Weibo, Toutiao and ChainCatcher data.",
         }
     ]
     entries = "".join(
@@ -1711,6 +1719,52 @@ async def weibo(limit: int = 20) -> JSONResponse:
         data = parse_weibo(page, limit)
         cache_set(key, data)
     return JSONResponse(data)
+
+
+@app.get("/blog/sample-china-signal-brief", response_class=HTMLResponse)
+async def blog_sample_brief() -> str:
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sample brief: Chinese retail attention on Tesla FSD and Nvidia</title>
+<meta name="description" content="A worked example of a Chinese-web signal brief built from Baidu, Weibo, Toutiao and ChainCatcher data with the ChinaWire API.">
+<style>body{{font-family:system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 16px;line-height:1.65}}
+code,pre{{background:#f5f5f5;border-radius:6px}}code{{padding:2px 6px}}pre{{padding:14px;white-space:pre-wrap;word-break:break-word}}
+table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;padding:8px;text-align:left}}</style></head>
+<body><h1>Sample brief: Chinese retail attention on Tesla FSD and Nvidia</h1>
+<p>This is a worked example of the brief a research note can include, built only from the ChinaWire API. Data below was collected on 2026-12-05 around 09:05 UTC; hot values are the platforms' own scores and move during the day.</p>
+<h2>Tesla: FSD launch is the story</h2>
+<table>
+<tr><th>Board</th><th>Rank</th><th>Item</th><th>Hot</th></tr>
+<tr><td>Toutiao</td><td>1</td><td>特斯拉中国辅助驾驶套件开放</td><td>12,512,111</td></tr>
+<tr><td>Baidu</td><td>5</td><td>特斯拉FSD在华售价</td><td>7,523,095</td></tr>
+<tr><td>Baidu</td><td>20</td><td>已有车主收到特斯拉FSD推送</td><td>6,081,766</td></tr>
+<tr><td>Weibo</td><td>25</td><td>特斯拉FSD测试首撞</td><td>225,058</td></tr>
+<tr><td>Weibo</td><td>38</td><td>特斯拉FSD多版本实测体验</td><td>138,967</td></tr>
+</table>
+<p>Reading: this is not a single headline but a cluster - pricing (Baidu #5), rollout (Baidu #20), and first crash tests (Weibo #25). On Toutiao the topic is the number one item of the day. For a Tesla note, the Chinese-language angle is <b>FSD pricing and real-world rollout</b>, not the US headlines.</p>
+<h2>Nvidia: negative tone in both markets</h2>
+<table>
+<tr><th>Board</th><th>Rank</th><th>Item</th><th>Hot</th></tr>
+<tr><td>Toutiao</td><td>4</td><td>美股三大指数收跌 英伟达大幅下挫</td><td>9,269,200</td></tr>
+<tr><td>Baidu</td><td>16</td><td>美股收盘：纳指跌超2% 英伟达跌近8%</td><td>6,478,178</td></tr>
+<tr><td>Baidu</td><td>43</td><td>AI交易遭重创 英伟达甲骨文暴跌</td><td>3,899,284</td></tr>
+<tr><td>Toutiao</td><td>37</td><td>英伟达确认推迟提交季度10-Q文件</td><td>341,877</td></tr>
+</table>
+<p>Plus one ChainCatcher headline: "英伟达发现财务报告内部控制重大缺陷，但未导致此前发布的财务报表出错". The Chinese boards are amplifying the drawdown and the filing delay together, which is a different emphasis from a US-only feed.</p>
+<h2>How to reproduce this</h2>
+<pre>GET {BASE_URL}/v1/trending/all?limit=50   $0.005
+GET {BASE_URL}/v1/news/en?limit=20        $0.003
+# filter items for the company, keep the fetch timestamp</pre>
+<p>For WeChat coverage of the same names, pass the article URL to <code>/v1/wechat</code> or a list of up to 10 to <code>/buy/batch</code>.</p>
+<h2>What a deliverable looks like</h2>
+<ul>
+<li>one table per company with board, rank, item and hot value;</li>
+<li>one paragraph on what the cluster means;</li>
+<li>one ChainCatcher line if the name has crypto exposure;</li>
+<li>the fetch timestamp, so the note is dated evidence rather than a live quote.</li>
+</ul>
+<p>If you want this for a specific name, send it and I will run one free brief: <a href="/for-analysts">/for-analysts</a>.</p>
+</body></html>"""
 
 
 @app.get("/llms.txt", response_class=HTMLResponse)
