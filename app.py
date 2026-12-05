@@ -751,6 +751,9 @@ def _custom_openapi():
         "/v1/news/en": "0.003",
         "/v1/trending/baidu": "0.002",
         "/v1/trending/douyin": "0.002",
+        "/v1/trending/bilibili": "0.002",
+        "/v1/trending/toutiao": "0.002",
+        "/v1/trending/weibo": "0.002",
         "/v1/trending/all": "0.005",
     }
     for path, ops in schema.get("paths", {}).items():
