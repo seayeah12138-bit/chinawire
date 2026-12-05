@@ -721,6 +721,7 @@ async def index() -> str:
 <p><a href="/tools/wechat">Free browser tool: WeChat article → Markdown</a></p>
 <p><a href="/buy">Buy with USDC — manual checkout (0.005 USDC on Base, paste the tx hash)</a></p>
 <p><a href="/china-pulse">Live China Pulse: Baidu + Douyin hot search and Chinese crypto headlines</a></p>
+<p><a href="/for-analysts">Chinese web signals for equity research</a></p>
 <p><a href="/demo/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">/demo/wechat</a> · <a href="/demo/telegram/cointelegraph?limit=5">/demo/telegram/cointelegraph</a> (10 req/hour/IP)</p>
 <h2>Pay with x402</h2>
 <pre>curl -i "{BASE_URL}/v1/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA"</pre>
@@ -882,7 +883,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -1317,6 +1318,37 @@ async def bilibili(limit: int = 20) -> JSONResponse:
         data = parse_bilibili(page, limit)
         cache_set(key, data)
     return JSONResponse(data)
+
+
+@app.get("/for-analysts", response_class=HTMLResponse)
+async def for_analysts() -> str:
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chinese web signals for equity research - ChinaWire</title>
+<meta name="description" content="Add Chinese-language sources to your research: Baidu hot search (retail attention), WeChat articles as Markdown with timestamps, and Chinese crypto headlines. Pay per call or per batch, no account.">
+<style>body{{font-family:system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 16px;line-height:1.65}}
+code,pre{{background:#f5f5f5;border-radius:6px}}code{{padding:2px 5px}}pre{{padding:14px;white-space:pre-wrap;word-break:break-word}}
+table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;padding:8px;text-align:left}}</style></head>
+<body><h1>Chinese web signals for equity research</h1>
+<p>If your report covers a China-exposed name, the hard part is usually the Chinese-language web: WeChat articles, Baidu attention, local retail sentiment. ChinaWire turns those into clean JSON and Markdown you can cite.</p>
+<h2>What you can pull</h2>
+<ul>
+<li><b>Baidu hot search</b> - whether a company or product is in front of Chinese retail attention right now: <code>GET {BASE_URL}/v1/trending/baidu?limit=50</code> ($0.002)</li>
+<li><b>WeChat article to Markdown</b> - title, account, publish time, body, images, with a timestamp for citation: <code>GET {BASE_URL}/v1/wechat?url=&lt;article&gt;</code> ($0.005)</li>
+<li><b>Batch of up to 10 WeChat URLs</b> - one flat price, one JSON response: <code>POST {BASE_URL}/buy/batch</code> ($0.01)</li>
+<li><b>Chinese crypto headlines</b> - for crypto-exposed names, with English translations: <code>GET {BASE_URL}/v1/news/en?limit=20</code> ($0.003)</li>
+</ul>
+<h2>How a small brief looks</h2>
+<pre>1. Pull the Baidu top 50, filter for the company name or product.
+2. Pull 3-5 recent WeChat articles, convert to Markdown, keep the fetch timestamp.
+3. Add Chinese crypto headlines if the name has token exposure.
+4. Cite each row with its URL and the timestamp returned by the API.</pre>
+<h2>No account, no subscription</h2>
+<p>Paid endpoints answer HTTP 402 with an x402 USDC challenge on Base. If you do not run an x402 client, send 0.005 USDC on Base to <code>{PAY_TO}</code> and paste the transaction hash at <a href="/buy">/buy</a>; a batch of 10 is at <a href="/buy/batch">/buy/batch</a>.</p>
+<h2>Check the schema first, free</h2>
+<p><a href="/preview/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">Preview a WeChat article</a> (300-char excerpt, title, account, publish time) or <a href="/demo/trending/baidu?limit=5">see a Baidu sample</a>. For a one-off research question, send one URL and I will run it free.</p>
+<p><a href="/trial">Wallet-signed trial</a> - one free call per wallet, no signup.</p>
+</body></html>"""
 
 
 @app.get("/llms.txt", response_class=HTMLResponse)
