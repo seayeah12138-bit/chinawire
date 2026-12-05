@@ -901,7 +901,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/blog", "/blog/chinese-sources-equity-research", "/feed.xml", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/blog", "/blog/chinese-sources-equity-research", "/blog/chinese-web-trends-data", "/feed.xml", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -1411,6 +1411,7 @@ h1{{margin-bottom:0}}li{{margin:10px 0}}</style></head>
 <p>Notes on Chinese web data, WeChat extraction, and selling a small API through x402.</p>
 <ul>
 <li><a href="/blog/chinese-sources-equity-research">Adding Chinese-language sources to equity research (without a data vendor)</a> - what to pull, which fields to cite, and how the payment works.</li>
+<li><a href="/blog/chinese-web-trends-data">Where to get Chinese trending data: Baidu, Douyin and Bilibili</a> - free daily snapshots vs. the live API.</li>
 </ul>
 <p><a href="/feed.xml">RSS</a> · <a href="/">ChinaWire</a> · <a href="/openapi.json">OpenAPI</a></p>
 </body></html>"""
@@ -1425,6 +1426,12 @@ async def feed() -> Response:
             "link": f"{base}/blog/chinese-sources-equity-research",
             "date": "Thu, 05 Dec 2026 00:40:00 +0000",
             "desc": "How to cite WeChat coverage, Baidu retail attention and Chinese crypto headlines in an equity research note.",
+        },
+        {
+            "title": "Where to get Chinese trending data: Baidu, Douyin and Bilibili",
+            "link": f"{base}/blog/chinese-web-trends-data",
+            "date": "Thu, 05 Dec 2026 00:45:00 +0000",
+            "desc": "Free daily snapshots and a pay-per-call API for Baidu, Douyin and Bilibili trending data.",
         }
     ]
     entries = "".join(
@@ -1439,6 +1446,50 @@ async def feed() -> Response:
         f"{entries}</channel></rss>"
     )
     return Response(content=xml, media_type="application/rss+xml")
+
+
+@app.get("/blog/chinese-web-trends-data", response_class=HTMLResponse)
+async def blog_trends() -> str:
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Where to get Chinese trending data: Baidu, Douyin and Bilibili</title>
+<meta name="description" content="Free daily snapshots and a pay-per-call API for Baidu hot search, Douyin hot search and Bilibili trending videos, with field descriptions.">
+<style>body{{font-family:system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 16px;line-height:1.65}}
+code,pre{{background:#f5f5f5;border-radius:6px}}code{{padding:2px 5px}}pre{{padding:14px;white-space:pre-wrap;word-break:break-word}}
+table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;padding:8px;text-align:left}}</style></head>
+<body><h1>Where to get Chinese trending data: Baidu, Douyin and Bilibili</h1>
+<p>Chinese platforms rarely publish clean trending APIs. Baidu hot search has no public API, Douyin's board is behind an unauthenticated endpoint that changes, and Bilibili's ranking is public but undocumented. If you just need the data, there are two free ways to start.</p>
+<h2>Free: daily snapshots on Kaggle</h2>
+<p>I publish a daily snapshot dataset with the top 50 from each source:</p>
+<ul>
+<li><a href="https://www.kaggle.com/datasets/seayeah12138/chinese-web-trends">Chinese Web Trends: Baidu + Douyin + Bilibili + Crypto News</a> - refreshed daily at 00:10 UTC</li>
+<li><a href="https://www.kaggle.com/datasets/seayeah12138/chinese-crypto-news-en">Chinese Crypto News Headlines (EN)</a> - Chinese crypto headlines with English translations, refreshed daily</li>
+</ul>
+<p>Fields in the trends dataset:</p>
+<table><tr><th>File</th><th>Fields</th></tr>
+<tr><td>baidu_hotsearch.json</td><td>rank, word, hot, url</td></tr>
+<tr><td>douyin_hotsearch.json</td><td>rank, word, hot, label, url</td></tr>
+<tr><td>bilibili_trending.json</td><td>rank, title, author, views, likes, url, cover</td></tr>
+<tr><td>chaincatcher_headlines.json</td><td>id, title, url</td></tr>
+</table>
+<h2>Paid: one call, current data</h2>
+<p>The Kaggle file is a daily snapshot. If you need the board as it is now, the same sources are exposed as a pay-per-call API, no account or API key:</p>
+<pre>GET {BASE_URL}/v1/trending/baidu?limit=50      $0.002
+GET {BASE_URL}/v1/trending/douyin?limit=50     $0.002
+GET {BASE_URL}/v1/trending/bilibili?limit=50   $0.002
+GET {BASE_URL}/v1/trending/all?limit=20        $0.005  (all three plus crypto headlines)
+GET {BASE_URL}/v1/news/en?limit=20             $0.003  (Chinese crypto news, translated)</pre>
+<p>Every paid endpoint answers HTTP 402 with an x402 USDC challenge on Base. If you do not run an x402 client, send the amount to the address on the 402 and paste the transaction hash at <a href="/buy">/buy</a>.</p>
+<h2>Free samples before you pay</h2>
+<ul>
+<li><a href="/demo/trending/baidu?limit=5">Baidu sample</a></li>
+<li><a href="/demo/trending/douyin?limit=5">Douyin sample</a></li>
+<li><a href="/demo/trending/bilibili?limit=5">Bilibili sample</a></li>
+<li><a href="/demo/trending/all?limit=5">All-in-one sample</a></li>
+<li><a href="/china-pulse">Live China Pulse page</a></li>
+</ul>
+<p>Both datasets are CC BY 4.0 (trends) and CC0 (news). If you use them, linking back to <a href="/">ChinaWire</a> is appreciated.</p>
+</body></html>"""
 
 
 @app.get("/llms.txt", response_class=HTMLResponse)
