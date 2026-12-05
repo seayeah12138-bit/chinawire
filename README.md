@@ -47,3 +47,29 @@ https://github.com/seayeah12138-bit/chinawire
 
 - [Serving Chinese web content to AI agents](https://dev.to/chinawire/serving-chinese-web-content-to-ai-agents-wechat-to-markdown-baidu-hot-search-and-x402-payments-hem)
 - [Making a small API discoverable by AI agents](https://dev.to/chinawire/making-a-small-api-discoverable-by-ai-agents-what-worked-what-did-not-339a)
+
+## Endpoints (current)
+
+| Endpoint | Price | What it returns |
+|---|---|---|
+| `GET /v1/wechat?url=` | $0.005 | WeChat article: title, account, published_at, markdown, images |
+| `POST /v1/wechat/batch` | $0.01 | Up to 10 WeChat URLs, one JSON response |
+| `GET /v1/telegram/<channel>?limit=` | $0.003 | Recent posts from a public Telegram channel |
+| `GET /v1/news?limit=` | $0.002 | ChainCatcher Chinese crypto headlines |
+| `GET /v1/news/en?limit=` | $0.003 | The same headlines with English translations |
+| `GET /v1/trending/baidu?limit=` | $0.002 | Baidu hot-search ranking |
+| `GET /v1/trending/douyin?limit=` | $0.002 | Douyin hot-search ranking |
+| `GET /v1/trending/bilibili?limit=` | $0.002 | Bilibili trending videos |
+| `GET /v1/trending/all?limit=` | $0.005 | Baidu + Douyin + crypto headlines in one call |
+
+Free: `/preview/wechat`, `/demo/*`, `/trial` (wallet-signed), `/china-pulse`, `/buy`, `/buy/batch`, `/for-analysts`, `/blog`.
+
+## Datasets
+
+- [Chinese Web Trends](https://www.kaggle.com/datasets/seayeah12138/chinese-web-trends) - daily Baidu/Douyin/Bilibili/crypto snapshots
+- [Chinese Crypto News (EN)](https://www.kaggle.com/datasets/seayeah12138/chinese-crypto-news-en) - daily headlines with translations
+
+## Blog / RSS
+
+- https://api.seayeah.top/blog
+- https://api.seayeah.top/feed.xml
