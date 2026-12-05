@@ -1972,6 +1972,7 @@ Free trial: `GET /trial/nonce`, sign the returned message with your wallet (EIP-
 - GET __BASE__/v1/trending/baidu?limit=20 - $0.002 - Baidu hot-search ranking (Chinese trending topics)
 - GET __BASE__/v1/trending/douyin?limit=20 - $0.002 - Douyin hot-search ranking
 - GET __BASE__/v1/trending/all?limit=20 - $0.005 - Baidu + Douyin hot search and crypto headlines in one call
+- Custom brief: GET __BASE__/briefs - a one-off China signal brief for 50 USDC (self-serve order at POST __BASE__/briefs/order)
 - GET __BASE__/v1/trending/bilibili?limit=20 - $0.002 - Bilibili trending videos
 - GET __BASE__/v1/trending/toutiao?limit=20 - $0.002 - Toutiao hot board
 - GET __BASE__/v1/trending/weibo?limit=20 - $0.002 - Weibo hot search
