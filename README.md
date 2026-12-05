@@ -60,6 +60,7 @@ https://github.com/seayeah12138-bit/chinawire
 | `GET /v1/trending/baidu?limit=` | $0.002 | Baidu hot-search ranking |
 | `GET /v1/trending/douyin?limit=` | $0.002 | Douyin hot-search ranking |
 | `GET /v1/trending/bilibili?limit=` | $0.002 | Bilibili trending videos |
+| `GET /v1/trending/toutiao?limit=` | $0.002 | Toutiao hot board |
 | `GET /v1/trending/all?limit=` | $0.005 | Baidu + Douyin + crypto headlines in one call |
 
 Free: `/preview/wechat`, `/demo/*`, `/trial` (wallet-signed), `/china-pulse`, `/buy`, `/buy/batch`, `/for-analysts`, `/blog`.
