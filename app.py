@@ -901,7 +901,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/blog", "/blog/chinese-sources-equity-research", "/blog/chinese-web-trends-data", "/feed.xml", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/blog", "/blog/chinese-sources-equity-research", "/blog/chinese-web-trends-data", "/blog/zhongwen-resou-shuju", "/feed.xml", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -1412,6 +1412,7 @@ h1{{margin-bottom:0}}li{{margin:10px 0}}</style></head>
 <ul>
 <li><a href="/blog/chinese-sources-equity-research">Adding Chinese-language sources to equity research (without a data vendor)</a> - what to pull, which fields to cite, and how the payment works.</li>
 <li><a href="/blog/chinese-web-trends-data">Where to get Chinese trending data: Baidu, Douyin and Bilibili</a> - free daily snapshots vs. the live API.</li>
+<li><a href="/blog/zhongwen-resou-shuju">百度/抖音/B站热搜数据怎么拿（中文）</a> - 免费快照与付费实时 API。</li>
 </ul>
 <p><a href="/feed.xml">RSS</a> · <a href="/">ChinaWire</a> · <a href="/openapi.json">OpenAPI</a></p>
 </body></html>"""
@@ -1489,6 +1490,46 @@ GET {BASE_URL}/v1/news/en?limit=20             $0.003  (Chinese crypto news, tra
 <li><a href="/china-pulse">Live China Pulse page</a></li>
 </ul>
 <p>Both datasets are CC BY 4.0 (trends) and CC0 (news). If you use them, linking back to <a href="/">ChinaWire</a> is appreciated.</p>
+</body></html>"""
+
+
+@app.get("/blog/zhongwen-resou-shuju", response_class=HTMLResponse)
+async def blog_zh_trends() -> str:
+    return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>百度/抖音/B站热搜数据怎么拿：免费快照与付费实时 API - ChinaWire</title>
+<meta name="description" content="百度热搜、抖音热搜、B站热门视频的字段说明、免费每日快照（Kaggle）和按次付费的实时 API，含价格与调用方式。">
+<style>body{{font-family:system-ui,"Microsoft YaHei",sans-serif;max-width:820px;margin:40px auto;padding:0 16px;line-height:1.75}}
+code,pre{{background:#f5f5f5;border-radius:6px}}code{{padding:2px 6px}}pre{{padding:14px;white-space:pre-wrap;word-break:break-word}}
+table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;padding:8px;text-align:left}}</style></head>
+<body><h1>百度/抖音/B站热搜数据怎么拿：免费快照与付费实时 API</h1>
+<p>中文平台大多没有干净的公开接口：百度热搜没有公开 API，抖音的榜单接口没有文档且会变，B 站有接口但没有说明。如果你只是想拿数据做分析，有两种方式。</p>
+<h2>免费：Kaggle 每日快照</h2>
+<ul>
+<li><a href="https://www.kaggle.com/datasets/seayeah12138/chinese-web-trends">Chinese Web Trends（百度/抖音/B站 + 加密新闻）</a>：每天 00:10 UTC 自动刷新</li>
+<li><a href="https://www.kaggle.com/datasets/seayeah12138/chinese-crypto-news-en">中文加密新闻（含英文翻译）</a>：每天刷新</li>
+</ul>
+<p>趋势数据集的字段：</p>
+<table><tr><th>文件</th><th>字段</th></tr>
+<tr><td>baidu_hotsearch.json</td><td>rank, word, hot, url</td></tr>
+<tr><td>douyin_hotsearch.json</td><td>rank, word, hot, label, url</td></tr>
+<tr><td>bilibili_trending.json</td><td>rank, title, author, views, likes, url, cover</td></tr>
+<tr><td>chaincatcher_headlines.json</td><td>id, title, url</td></tr>
+</table>
+<h2>付费：一次调用拿实时数据</h2>
+<p>Kaggle 是每天的快照；如果要"此刻"的榜单，同样的数据源做成了按次付费 API，不需要账号或 API key：</p>
+<pre>GET {BASE_URL}/v1/trending/baidu?limit=50      $0.002
+GET {BASE_URL}/v1/trending/douyin?limit=50     $0.002
+GET {BASE_URL}/v1/trending/bilibili?limit=50   $0.002
+GET {BASE_URL}/v1/trending/all?limit=20        $0.005  （三路热搜 + 加密头条）
+GET {BASE_URL}/v1/news/en?limit=20             $0.003  （中文加密新闻 + 英文翻译）</pre>
+<p>付费端点返回 HTTP 402 和 x402 的 USDC 支付挑战（Base 网络）。如果你没有 x402 客户端，也可以向 402 里的地址转账，然后在 <a href="/buy">/buy</a> 粘贴交易哈希。</p>
+<h2>付费前先免费验样</h2>
+<ul>
+<li><a href="/demo/trending/baidu?limit=5">百度样例</a> · <a href="/demo/trending/douyin?limit=5">抖音样例</a> · <a href="/demo/trending/bilibili?limit=5">B站样例</a></li>
+<li><a href="/demo/trending/all?limit=5">三合一示例</a> · <a href="/china-pulse">实时 China Pulse 页面</a></li>
+</ul>
+<p>两个数据集的许可分别是 CC BY 4.0 和 CC0；使用的时候链接一下 <a href="/">ChinaWire</a> 就好。</p>
 </body></html>"""
 
 
