@@ -1832,9 +1832,11 @@ table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;
 </ul>
 <p><a href="/blog/sample-china-signal-brief">See a free sample brief (Tesla FSD / Nvidia)</a>.</p>
 <h2>Price and delivery</h2>
-<table><tr><th>Item</th><th>Price</th></tr>
-<tr><td>One custom brief, delivered within 24h</td><td><b>50 USDC</b> on Base</td></tr>
-<tr><td>Rush (within 4h)</td><td>80 USDC</td></tr></table>
+<table><tr><th>Deliverable</th><th>Price</th><th>What it is</th></tr>
+<tr><td>Signal brief (hot-search map)</td><td><b>50 USDC</b></td><td>Five boards + crypto headlines, per-row timestamp and link; 24h</td></tr>
+<tr><td>Rush signal brief</td><td>80 USDC</td><td>Same, within 4h</td></tr>
+<tr><td>Market intelligence report</td><td>from 150 USDC</td><td>Timeline, user feedback, sentiment, implications, evidence table; scoped per topic, 3-5 days</td></tr></table>
+<p>Example of the deeper format: <a href="/samples/tesla-fsd-china">Tesla FSD in China (sample report)</a>.</p>
 <p>Pay to <code>{PAY_TO}</code> on Base, then send the transaction hash and your topic to <b>zhuanqian.hunter@tutamail.com</b>. You get the brief as Markdown plus a hosted link.</p>
 <h2>Order now</h2>
 <form id="brief-form">
@@ -1955,6 +1957,24 @@ async def brief_view(brief_id: str) -> str:
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>China signal brief: {html_lib.escape(brief['topic'])}</title>
 <style>body{{font-family:system-ui,sans-serif;max-width:900px;margin:40px auto;padding:0 16px;line-height:1.6}}pre{{background:#f7f7f7;padding:16px;white-space:pre-wrap;word-break:break-word;border-radius:8px}}</style>
 </head><body><h1>China signal brief: {html_lib.escape(brief['topic'])}</h1><p>generated {brief['created']}</p><pre>{body}</pre></body></html>"""
+
+
+SAMPLES_DIR = os.environ.get("SAMPLES_DIR", "/opt/zhuanqian/chinawire/samples")
+
+
+@app.get("/samples/tesla-fsd-china", response_class=HTMLResponse)
+async def sample_tesla() -> str:
+    path = os.path.join(SAMPLES_DIR, "tesla-fsd-china-deep-v1.md")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            body = fh.read()
+    except Exception:
+        raise HTTPException(status_code=404, detail="sample not found")
+    import html as html_lib
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Tesla FSD in China - sample market intelligence report</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:900px;margin:40px auto;padding:0 16px;line-height:1.6}}pre{{background:#f7f7f7;padding:16px;white-space:pre-wrap;word-break:break-word;border-radius:8px}}</style>
+</head><body><pre>{html_lib.escape(body)}</pre></body></html>"""
 
 
 @app.get("/llms.txt", response_class=HTMLResponse)
