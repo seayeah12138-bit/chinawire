@@ -191,6 +191,7 @@ TRANSLATE_HOSTS = {"translate.googleapis.com"}
 MYMEMORY_HOSTS = {"api.mymemory.translated.net"}
 BILIBILI_HOSTS = {"api.bilibili.com"}
 TOUTIAO_HOSTS = {"www.toutiao.com"}
+WEIBO_HOSTS = {"weibo.com"}
 
 
 def require_host(url: str, allowed: set[str]) -> None:
@@ -347,6 +348,34 @@ def parse_toutiao(page: str, limit: int) -> dict[str, Any]:
         })
     return {"source": "toutiao", "count": len(items), "items": items}
 
+
+
+def parse_weibo(page: str, limit: int) -> dict[str, Any]:
+    d = json.loads(page)
+    rows = ((d.get("data") or {}).get("realtime")) or []
+    items: list[dict[str, Any]] = []
+    for i, row in enumerate(rows[:limit]):
+        word = row.get("word") or row.get("note") or ""
+        items.append({
+            "rank": i + 1,
+            "word": word,
+            "hot": row.get("num"),
+            "note": row.get("note"),
+            "url": "https://s.weibo.com/weibo?q=" + quote("#" + word + "#"),
+        })
+    return {"source": "weibo", "count": len(items), "items": items}
+
+
+
+async def fetch_weibo() -> str:
+    async with httpx.AsyncClient(timeout=25, follow_redirects=False) as client:
+        resp = await client.get(
+            "https://weibo.com/ajax/side/hotSearch",
+            headers={"User-Agent": UA_DESKTOP, "Referer": "https://weibo.com/"},
+        )
+        resp.raise_for_status()
+        return resp.text
+
 # ---------------------------------------------------------------------------
 # x402 payment middleware
 # ---------------------------------------------------------------------------
@@ -490,6 +519,29 @@ ROUTES = {
                         "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
                     },
                     "output": {"type": "json", "example": {"baidu": {"count": 20}, "douyin": {"count": 20}, "news": {"count": 20}}},
+                }
+            }
+        },
+    },
+    "GET /v1/trending/weibo": {
+        "accepts": {
+            "scheme": "exact",
+            "payTo": PAY_TO,
+            "price": "$0.002",
+            "network": "eip155:8453",
+        },
+        "description": "Weibo hot search ranking: rank, keyword, hot value and search URL.",
+        "service_name": "ChinaWire",
+        "tags": ["china", "trending", "weibo", "hot-search"],
+        "extensions": {
+            "bazaar": {
+                "info": {
+                    "input": {
+                        "type": "http",
+                        "method": "GET",
+                        "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
+                    },
+                    "output": {"type": "json", "example": {"source": "weibo", "count": 20, "items": [{"rank": 1, "word": "…", "hot": 1075218}]}},
                 }
             }
         },
@@ -1223,11 +1275,13 @@ async def _trend_bundle(limit: int) -> dict[str, Any]:
     news_page = await fetch("https://www.chaincatcher.com/", UA_DESKTOP, NEWS_HOSTS)
     bili_page = await fetch("https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all", UA_DESKTOP, BILIBILI_HOSTS)
     toutiao_page = await fetch("https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc", UA_DESKTOP, TOUTIAO_HOSTS)
+    weibo_page = await fetch_weibo()
     return {
         "baidu": parse_baidu(baidu_page, limit),
         "douyin": parse_douyin(douyin_page, limit),
         "bilibili": parse_bilibili(bili_page, limit),
         "toutiao": parse_toutiao(toutiao_page, limit),
+        "weibo": parse_weibo(weibo_page, limit),
         "news": parse_news(news_page, limit),
     }
 
@@ -1308,6 +1362,7 @@ async def china_pulse() -> str:
     douyin = rows(data["douyin"]["items"], "word")
     bili = rows(data["bilibili"]["items"], "title")
     tt = rows(data["toutiao"]["items"], "title")
+    wb = rows(data["weibo"]["items"], "word")
     news = rows(data["news"]["items"], "title")
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -1324,6 +1379,7 @@ footer{{margin-top:32px;color:#666;font-size:14px}}</style></head>
 <div class="col"><h2>Douyin hot search</h2><ol>{douyin}</ol></div>
 <div class="col"><h2>Bilibili trending</h2><ol>{bili}</ol></div>
 <div class="col"><h2>Toutiao hot board</h2><ol>{tt}</ol></div>
+<div class="col"><h2>Weibo hot search</h2><ol>{wb}</ol></div>
 <div class="col"><h2>Chinese crypto headlines</h2><ol>{news}</ol></div>
 </div>
 <footer>Updated {time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())} · <a href="/v1/trending/all?limit=20">JSON via API</a> · <a href="/openapi.json">OpenAPI</a></footer>
@@ -1624,6 +1680,33 @@ async def toutiao(limit: int = 20) -> JSONResponse:
     return JSONResponse(data)
 
 
+
+@app.get("/demo/trending/weibo", include_in_schema=False)
+async def demo_weibo(request: Request, limit: int = 10) -> JSONResponse:
+    if not demo_allowed(client_ip(request)):
+        raise HTTPException(status_code=429, detail="demo limit reached")
+    limit = max(1, min(limit, 50))
+    key = f"wb:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch_weibo()
+        data = parse_weibo(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
+@app.get("/v1/trending/weibo")
+async def weibo(limit: int = 20) -> JSONResponse:
+    limit = max(1, min(limit, 50))
+    key = f"wb:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch_weibo()
+        data = parse_weibo(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
 @app.get("/llms.txt", response_class=HTMLResponse)
 async def llms() -> str:
     text = """# ChinaWire
@@ -1646,6 +1729,7 @@ Free trial: `GET /trial/nonce`, sign the returned message with your wallet (EIP-
 - GET __BASE__/v1/trending/all?limit=20 - $0.005 - Baidu + Douyin hot search and crypto headlines in one call
 - GET __BASE__/v1/trending/bilibili?limit=20 - $0.002 - Bilibili trending videos
 - GET __BASE__/v1/trending/toutiao?limit=20 - $0.002 - Toutiao hot board
+- GET __BASE__/v1/trending/weibo?limit=20 - $0.002 - Weibo hot search
 - GET __BASE__/demo/wechat?url=... and /demo/telegram/<channel> - free, 10 req/hour/IP
 - GET __BASE__/health - free
 
