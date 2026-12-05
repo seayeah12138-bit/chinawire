@@ -190,6 +190,7 @@ DOUYIN_HOSTS = {"www.iesdouyin.com"}
 TRANSLATE_HOSTS = {"translate.googleapis.com"}
 MYMEMORY_HOSTS = {"api.mymemory.translated.net"}
 BILIBILI_HOSTS = {"api.bilibili.com"}
+TOUTIAO_HOSTS = {"www.toutiao.com"}
 
 
 def require_host(url: str, allowed: set[str]) -> None:
@@ -319,6 +320,27 @@ def parse_bilibili(page: str, limit: int) -> dict[str, Any]:
             "cover": v.get("pic"),
         })
     return {"source": "bilibili", "count": len(items), "items": items}
+
+
+
+def parse_toutiao(page: str, limit: int) -> dict[str, Any]:
+    d = json.loads(page)
+    rows = d.get("data") or []
+    items: list[dict[str, Any]] = []
+    for i, row in enumerate(rows[:limit]):
+        hot = row.get("HotValue")
+        try:
+            hot = int(hot) if hot is not None else None
+        except Exception:
+            hot = None
+        items.append({
+            "rank": i + 1,
+            "title": row.get("Title"),
+            "hot": hot,
+            "label": row.get("Label"),
+            "url": row.get("Url"),
+        })
+    return {"source": "toutiao", "count": len(items), "items": items}
 
 # ---------------------------------------------------------------------------
 # x402 payment middleware
@@ -463,6 +485,29 @@ ROUTES = {
                         "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
                     },
                     "output": {"type": "json", "example": {"baidu": {"count": 20}, "douyin": {"count": 20}, "news": {"count": 20}}},
+                }
+            }
+        },
+    },
+    "GET /v1/trending/toutiao": {
+        "accepts": {
+            "scheme": "exact",
+            "payTo": PAY_TO,
+            "price": "$0.002",
+            "network": "eip155:8453",
+        },
+        "description": "Toutiao hot board: rank, title, hot value, label and URL.",
+        "service_name": "ChinaWire",
+        "tags": ["china", "trending", "toutiao", "news"],
+        "extensions": {
+            "bazaar": {
+                "info": {
+                    "input": {
+                        "type": "http",
+                        "method": "GET",
+                        "queryParams": {"limit": {"type": "integer", "description": "1-50, default 20"}},
+                    },
+                    "output": {"type": "json", "example": {"source": "toutiao", "count": 20, "items": [{"rank": 1, "title": "…", "hot": 123456}]}},
                 }
             }
         },
@@ -1533,6 +1578,33 @@ GET {BASE_URL}/v1/news/en?limit=20             $0.003  （中文加密新闻 + �
 </body></html>"""
 
 
+
+@app.get("/demo/trending/toutiao", include_in_schema=False)
+async def demo_toutiao(request: Request, limit: int = 10) -> JSONResponse:
+    if not demo_allowed(client_ip(request)):
+        raise HTTPException(status_code=429, detail="demo limit reached")
+    limit = max(1, min(limit, 50))
+    key = f"tt:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch("https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc", UA_DESKTOP, TOUTIAO_HOSTS)
+        data = parse_toutiao(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
+@app.get("/v1/trending/toutiao")
+async def toutiao(limit: int = 20) -> JSONResponse:
+    limit = max(1, min(limit, 50))
+    key = f"tt:{limit}"
+    data = cache_get(key)
+    if data is None:
+        page = await fetch("https://www.toutiao.com/hot-event/hot-board/?origin=toutiao_pc", UA_DESKTOP, TOUTIAO_HOSTS)
+        data = parse_toutiao(page, limit)
+        cache_set(key, data)
+    return JSONResponse(data)
+
+
 @app.get("/llms.txt", response_class=HTMLResponse)
 async def llms() -> str:
     text = """# ChinaWire
@@ -1554,6 +1626,7 @@ Free trial: `GET /trial/nonce`, sign the returned message with your wallet (EIP-
 - GET __BASE__/v1/trending/douyin?limit=20 - $0.002 - Douyin hot-search ranking
 - GET __BASE__/v1/trending/all?limit=20 - $0.005 - Baidu + Douyin hot search and crypto headlines in one call
 - GET __BASE__/v1/trending/bilibili?limit=20 - $0.002 - Bilibili trending videos
+- GET __BASE__/v1/trending/toutiao?limit=20 - $0.002 - Toutiao hot board
 - GET __BASE__/demo/wechat?url=... and /demo/telegram/<channel> - free, 10 req/hour/IP
 - GET __BASE__/health - free
 
