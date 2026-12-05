@@ -766,6 +766,22 @@ def _custom_openapi():
                     "protocols": ["x402"],
                     "price": {"mode": "fixed", "currency": "USD", "amount": amount},
                 }
+                op["security"] = []
+                params = op.get("parameters", [])
+                props = {}
+                for prm in params:
+                    if prm.get("in") in ("query", "path"):
+                        props[prm["name"]] = {"type": prm.get("schema", {}).get("type", "string")}
+                op["extensions"] = {
+                    "bazaar": {
+                        "schema": {
+                            "properties": {
+                                "input": {"type": "object", "properties": props},
+                                "output": {"type": "object", "description": "JSON result"},
+                            }
+                        }
+                    }
+                }
                 responses = op.setdefault("responses", {})
                 responses["402"] = {
                     "description": "Payment Required: x402 v2 challenge in the PAYMENT-REQUIRED header",
@@ -1030,7 +1046,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/blog", "/blog/chinese-sources-equity-research", "/blog/chinese-web-trends-data", "/blog/zhongwen-resou-shuju", "/blog/sample-china-signal-brief", "/feed.xml", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/briefs", "/blog", "/blog/chinese-sources-equity-research", "/blog/chinese-web-trends-data", "/blog/zhongwen-resou-shuju", "/blog/sample-china-signal-brief", "/feed.xml", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -1507,7 +1523,7 @@ table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;
 <h2>Check the schema first, free</h2>
 <p><a href="/preview/wechat?url=https://mp.weixin.qq.com/s/Lx4B349OlD49ihJPnB6YiA">Preview a WeChat article</a> (300-char excerpt, title, account, publish time) or <a href="/demo/trending/baidu?limit=5">see a Baidu sample</a>. For a one-off research question, send one URL and I will run it free.</p>
 <p><a href="/trial">Wallet-signed trial</a> - one free call per wallet, no signup.</p>
-<p><a href="/blog/sample-china-signal-brief">See a worked example: Chinese retail attention on Tesla FSD and Nvidia</a>.</p>
+<p><a href="/blog/sample-china-signal-brief">See a worked example: Chinese retail attention on Tesla FSD and Nvidia</a> · <a href="/briefs">Order a custom brief (50 USDC)</a>.</p>
 </body></html>"""
 
 
@@ -1791,6 +1807,37 @@ GET {BASE_URL}/v1/news/en?limit=20        $0.003
 <li>the fetch timestamp, so the note is dated evidence rather than a live quote.</li>
 </ul>
 <p>If you want this for a specific name, send it and I will run one free brief: <a href="/for-analysts">/for-analysts</a>.</p>
+</body></html>"""
+
+
+@app.get("/briefs", response_class=HTMLResponse)
+async def briefs() -> str:
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Custom China signal brief - ChinaWire</title>
+<meta name="description" content="A one-off research brief on what the Chinese web says about a company or topic: Baidu, Weibo, Douyin, Toutiao, Bilibili hot search plus Chinese crypto headlines, with sources and fetch timestamps. 50 USDC.">
+<style>body{{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 16px;line-height:1.65}}
+code,pre{{background:#f5f5f5;border-radius:6px}}code{{padding:2px 6px}}pre{{padding:14px;white-space:pre-wrap;word-break:break-word}}
+table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;padding:8px;text-align:left}}</style></head>
+<body><h1>Custom China signal brief</h1>
+<p>One topic. One deliverable. What the Chinese web is actually saying, with sources you can cite.</p>
+<h2>What you get</h2>
+<ul>
+<li>A Markdown/HTML brief on one company, product or topic;</li>
+<li>Every hit from Baidu hot search, Weibo hot search, Douyin hot search, Toutiao hot board and Bilibili trending, with rank, hot value and link;</li>
+<li>Matching Chinese crypto headlines if the name has token exposure;</li>
+<li>The <b>fetch timestamp</b> on every row, so the brief is dated evidence, not a live quote;</li>
+<li>If the topic is <b>not</b> in the Chinese top-50 today, the brief says so explicitly - that is also a signal.</li>
+</ul>
+<p><a href="/blog/sample-china-signal-brief">See a free sample brief (Tesla FSD / Nvidia)</a>.</p>
+<h2>Price and delivery</h2>
+<table><tr><th>Item</th><th>Price</th></tr>
+<tr><td>One custom brief, delivered within 24h</td><td><b>50 USDC</b> on Base</td></tr>
+<tr><td>Rush (within 4h)</td><td>80 USDC</td></tr></table>
+<p>Pay to <code>{PAY_TO}</code> on Base, then send the transaction hash and your topic to <b>zhuanqian.hunter@tutamail.com</b>. You get the brief as Markdown plus a hosted link.</p>
+<p>Not sure it fits? Send one topic first and I will run a <a href="/preview/wechat">free preview</a>-level sample so you can judge the format before paying.</p>
+<h2>Why this exists</h2>
+<p>Most equity/research workflows cite English sources only. Chinese retail attention and WeChat coverage often move first, but are hard to collect and hard to date. This is the smallest paid unit of that data work.</p>
 </body></html>"""
 
 
