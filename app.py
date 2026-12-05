@@ -1529,6 +1529,8 @@ table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;
 <tr><td>baidu_hotsearch.json</td><td>rank, word, hot, url</td></tr>
 <tr><td>douyin_hotsearch.json</td><td>rank, word, hot, label, url</td></tr>
 <tr><td>bilibili_trending.json</td><td>rank, title, author, views, likes, url, cover</td></tr>
+<tr><td>toutiao_hotboard.json</td><td>rank, title, hot, label, url</td></tr>
+<tr><td>toutiao_hotboard.json</td><td>rank, title, hot, label, url</td></tr>
 <tr><td>chaincatcher_headlines.json</td><td>id, title, url</td></tr>
 </table>
 <h2>Paid: one call, current data</h2>
@@ -1536,7 +1538,8 @@ table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;
 <pre>GET {BASE_URL}/v1/trending/baidu?limit=50      $0.002
 GET {BASE_URL}/v1/trending/douyin?limit=50     $0.002
 GET {BASE_URL}/v1/trending/bilibili?limit=50   $0.002
-GET {BASE_URL}/v1/trending/all?limit=20        $0.005  (all three plus crypto headlines)
+GET {BASE_URL}/v1/trending/toutiao?limit=50    $0.002
+GET {BASE_URL}/v1/trending/all?limit=20        $0.005  (all five sources)
 GET {BASE_URL}/v1/news/en?limit=20             $0.003  (Chinese crypto news, translated)</pre>
 <p>Every paid endpoint answers HTTP 402 with an x402 USDC challenge on Base. If you do not run an x402 client, send the amount to the address on the 402 and paste the transaction hash at <a href="/buy">/buy</a>.</p>
 <h2>Free samples before you pay</h2>
@@ -1572,6 +1575,8 @@ table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;
 <tr><td>baidu_hotsearch.json</td><td>rank, word, hot, url</td></tr>
 <tr><td>douyin_hotsearch.json</td><td>rank, word, hot, label, url</td></tr>
 <tr><td>bilibili_trending.json</td><td>rank, title, author, views, likes, url, cover</td></tr>
+<tr><td>toutiao_hotboard.json</td><td>rank, title, hot, label, url</td></tr>
+<tr><td>toutiao_hotboard.json</td><td>rank, title, hot, label, url</td></tr>
 <tr><td>chaincatcher_headlines.json</td><td>id, title, url</td></tr>
 </table>
 <h2>付费：一次调用拿实时数据</h2>
@@ -1579,7 +1584,8 @@ table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #eee;
 <pre>GET {BASE_URL}/v1/trending/baidu?limit=50      $0.002
 GET {BASE_URL}/v1/trending/douyin?limit=50     $0.002
 GET {BASE_URL}/v1/trending/bilibili?limit=50   $0.002
-GET {BASE_URL}/v1/trending/all?limit=20        $0.005  （三路热搜 + 加密头条）
+GET {BASE_URL}/v1/trending/toutiao?limit=50    $0.002
+GET {BASE_URL}/v1/trending/all?limit=20        $0.005  （五路数据）
 GET {BASE_URL}/v1/news/en?limit=20             $0.003  （中文加密新闻 + 英文翻译）</pre>
 <p>付费端点返回 HTTP 402 和 x402 的 USDC 支付挑战（Base 网络）。如果你没有 x402 客户端，也可以向 402 里的地址转账，然后在 <a href="/buy">/buy</a> 粘贴交易哈希。</p>
 <h2>付费前先免费验样</h2>
