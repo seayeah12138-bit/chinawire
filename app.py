@@ -18,7 +18,7 @@ import httpx
 from bs4 import BeautifulSoup
 from eth_account import Account as EthAccount
 from eth_account.messages import encode_defunct
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from x402 import x402ResourceServer
 from x402.http import HTTPFacilitatorClient
@@ -901,7 +901,7 @@ async def robots() -> str:
 
 @app.get("/sitemap.xml")
 async def sitemap() -> Response:
-    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/blog/chinese-sources-equity-research", "/llms.txt"]
+    urls = ["/", "/tools/wechat", "/demo/wechat", "/demo/telegram/cointelegraph", "/demo/news", "/demo/news/en", "/demo/trending/baidu", "/demo/trending/douyin", "/demo/trending/bilibili", "/preview/wechat", "/buy", "/trial", "/china-pulse", "/for-analysts", "/blog", "/blog/chinese-sources-equity-research", "/feed.xml", "/llms.txt"]
     body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
     body += "".join(f"  <url><loc>{BASE_URL}{u}</loc></url>\n" for u in urls)
     body += "</urlset>\n"
@@ -1397,6 +1397,48 @@ code,pre{{background:#f5f5f5;border-radius:6px}}code{{padding:2px 5px}}pre{{padd
 </ul>
 <p>If you have one research question that needs a Chinese source, send the URL and I will run it free so you can judge the output before wiring anything.</p>
 </body></html>"""
+
+
+@app.get("/blog", response_class=HTMLResponse)
+async def blog_index() -> str:
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChinaWire blog - notes on Chinese web data and agent payments</title>
+<meta name="description" content="Notes on extracting Chinese web content for AI agents and researchers, and on selling a small API through x402.">
+<style>body{{font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 16px;line-height:1.65}}
+h1{{margin-bottom:0}}li{{margin:10px 0}}</style></head>
+<body><h1>ChinaWire blog</h1>
+<p>Notes on Chinese web data, WeChat extraction, and selling a small API through x402.</p>
+<ul>
+<li><a href="/blog/chinese-sources-equity-research">Adding Chinese-language sources to equity research (without a data vendor)</a> - what to pull, which fields to cite, and how the payment works.</li>
+</ul>
+<p><a href="/feed.xml">RSS</a> · <a href="/">ChinaWire</a> · <a href="/openapi.json">OpenAPI</a></p>
+</body></html>"""
+
+
+@app.get("/feed.xml")
+async def feed() -> Response:
+    base = BASE_URL
+    items = [
+        {
+            "title": "Adding Chinese-language sources to equity research (without a data vendor)",
+            "link": f"{base}/blog/chinese-sources-equity-research",
+            "date": "Thu, 05 Dec 2026 00:40:00 +0000",
+            "desc": "How to cite WeChat coverage, Baidu retail attention and Chinese crypto headlines in an equity research note.",
+        }
+    ]
+    entries = "".join(
+        f"<item><title>{i['title']}</title><link>{i['link']}</link><guid>{i['link']}</guid>"
+        f"<pubDate>{i['date']}</pubDate><description>{i['desc']}</description></item>"
+        for i in items
+    )
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<rss version="2.0"><channel><title>ChinaWire blog</title>'
+        f"<link>{base}/blog</link><description>Notes on Chinese web data and agent payments.</description>"
+        f"{entries}</channel></rss>"
+    )
+    return Response(content=xml, media_type="application/rss+xml")
 
 
 @app.get("/llms.txt", response_class=HTMLResponse)
