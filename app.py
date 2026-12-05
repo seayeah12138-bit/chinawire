@@ -188,6 +188,7 @@ NEWS_HOSTS = {"www.chaincatcher.com"}
 BAIDU_HOSTS = {"top.baidu.com"}
 DOUYIN_HOSTS = {"www.iesdouyin.com"}
 TRANSLATE_HOSTS = {"translate.googleapis.com"}
+MYMEMORY_HOSTS = {"api.mymemory.translated.net"}
 BILIBILI_HOSTS = {"api.bilibili.com"}
 
 
@@ -275,10 +276,27 @@ async def translate_text(text: str) -> str:
     cached = TRANS_CACHE.get(text)
     if cached:
         return cached
-    params = urlencode({"client": "gtx", "sl": "zh-CN", "tl": "en", "dt": "t", "q": text})
-    page = await fetch("https://translate.googleapis.com/translate_a/single?" + params, UA_DESKTOP, TRANSLATE_HOSTS)
-    data = json.loads(page)
-    out = "".join(seg[0] for seg in data[0] if seg and seg[0])
+    try:
+        params = urlencode({"client": "gtx", "sl": "zh-CN", "tl": "en", "dt": "t", "q": text})
+        page = await fetch("https://translate.googleapis.com/translate_a/single?" + params, UA_DESKTOP, TRANSLATE_HOSTS)
+        data = json.loads(page)
+        out = "".join(seg[0] for seg in data[0] if seg and seg[0])
+    except Exception:
+        out = ""
+    if not out:
+        try:
+            page = await fetch(
+                "https://api.mymemory.translated.net/get?"
+                + urlencode({"q": text, "langpair": "zh-CN|en"}),
+                UA_DESKTOP,
+                MYMEMORY_HOSTS,
+            )
+            payload = json.loads(page)
+            out = ((payload.get("responseData") or {}).get("translatedText") or "").strip()
+        except Exception:
+            out = ""
+    if not out:
+        return ""
     TRANS_CACHE[text] = out
     if len(TRANS_CACHE) > 5000:
         TRANS_CACHE.clear()
@@ -1267,7 +1285,7 @@ async def demo_news_en(request: Request, limit: int = 5) -> JSONResponse:
         cache_set("news:50", data)
     items = data["items"][:limit]
     translations = await asyncio.gather(*(translate_text(it["title"]) for it in items))
-    out = [{**it, "title_en": tr} for it, tr in zip(items, translations)]
+    out = [{**it, "title_en": (tr or it.get("title"))} for it, tr in zip(items, translations)]
     return JSONResponse({"source": "chaincatcher-en", "count": len(out), "items": out})
 
 
@@ -1281,7 +1299,7 @@ async def news_en(limit: int = 10) -> JSONResponse:
         cache_set("news:50", data)
     items = data["items"][:limit]
     translations = await asyncio.gather(*(translate_text(it["title"]) for it in items))
-    out = [{**it, "title_en": tr} for it, tr in zip(items, translations)]
+    out = [{**it, "title_en": (tr or it.get("title"))} for it, tr in zip(items, translations)]
     return JSONResponse({"source": "chaincatcher-en", "count": len(out), "items": out})
 
 
